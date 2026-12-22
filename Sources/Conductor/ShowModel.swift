@@ -1,6 +1,8 @@
 // Fresco — show state on the MacBook: layout, alignment, master video, prepare, play, lock.
 import Foundation
 import AppKit
+import SwiftUI
+import SystemConfiguration
 
 struct RenderRecord: Codable, Equatable {
     var file: String             // file name on the node
@@ -140,7 +142,7 @@ final class ShowModel: ObservableObject {
             doc = ShowDocument(token: UUID().uuidString + UUID().uuidString)
         }
         self.doc = doc
-        engine = ConductorEngine(token: doc.token, conductorName: Host.current().localizedName ?? "Fresco")
+        engine = ConductorEngine(token: doc.token, conductorName: (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Fresco")
         engine.onUpdate = { [weak self] nodes in self?.engineUpdated(nodes) }
         engine.start()
         ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { @Sendable [weak self] _ in

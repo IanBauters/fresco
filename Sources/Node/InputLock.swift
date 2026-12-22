@@ -11,13 +11,15 @@ import ApplicationServices
 private let tapCallback: CGEventTapCallBack = { _, type, event, refcon in
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         if let refcon {
-            Unmanaged<InputLock>.fromOpaque(refcon).takeUnretainedValue().reenableTap()
+            let lock = Unmanaged<InputLock>.fromOpaque(refcon).takeUnretainedValue()
+            MainActor.assumeIsolated { lock.reenableTap() }
         }
         return Unmanaged.passUnretained(event)
     }
     return nil
 }
 
+@MainActor
 final class InputLock {
     private(set) var engaged = false
     private var monitor: Any?
@@ -34,7 +36,7 @@ final class InputLock {
         let key = "AskedForAccessibility"
         guard !AXIsProcessTrusted(), !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
     }
 

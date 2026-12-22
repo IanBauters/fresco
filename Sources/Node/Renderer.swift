@@ -84,7 +84,7 @@ private struct MeshKey: Equatable {
 }
 
 final class Renderer {
-    let view: MetalView
+    private let layer: CAMetalLayer
     private let clock: ClockClient
     private let inputs = Locked(RenderInputs())
     let stats = Locked(RenderStats())
@@ -112,7 +112,7 @@ final class Renderer {
     private var fpsFrames = 0
     private var lastPresent = 0.0
 
-    init?(clock: ClockClient) {
+    init?(clock: ClockClient, layer: CAMetalLayer) {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
         self.device = device
         self.queue = queue
@@ -159,12 +159,12 @@ final class Renderer {
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache)
         textureCache = cache
 
-        view = MetalView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
-        view.metalLayer.device = device
-        view.metalLayer.pixelFormat = .bgra8Unorm
-        view.metalLayer.framebufferOnly = true
-        view.metalLayer.isOpaque = true
-        view.metalLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
+        self.layer = layer
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = true
+        layer.isOpaque = true
+        layer.backgroundColor = CGColor(gray: 0, alpha: 1)
         target.renderer = self
     }
 
@@ -174,7 +174,7 @@ final class Renderer {
 
     func start() {
         guard thread == nil else { return }
-        let layer = view.metalLayer
+        let layer = self.layer
         let target = self.target
         let t = Thread {
             let link = CAMetalDisplayLink(metalLayer: layer)

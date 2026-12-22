@@ -6,6 +6,7 @@ final class NodeController {
     private let library = MediaLibrary()
     private let network: NodeNetwork
     private let renderer: Renderer
+    private let outputView = MetalView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
     private let inputLock = InputLock()
     private let outputWindow: ShowWindow
     private let statusWindow: ShowWindow
@@ -24,14 +25,14 @@ final class NodeController {
 
     init?() {
         network = NodeNetwork(library: library)
-        guard let r = Renderer(clock: network.clock) else { return nil }
+        guard let r = Renderer(clock: network.clock, layer: outputView.metalLayer) else { return nil }
         renderer = r
 
         outputWindow = ShowWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
         outputWindow.backgroundColor = .black
         outputWindow.isReleasedWhenClosed = false
-        outputWindow.contentView = renderer.view
+        outputWindow.contentView = outputView
         outputWindow.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
 
         statusWindow = ShowWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
@@ -204,7 +205,7 @@ final class NodeController {
             }
             outputWindow.makeKeyAndOrderFront(nil)
         }
-        renderer.view.updateDrawableSize()
+        outputView.updateDrawableSize()
     }
 
     // MARK: - Status
