@@ -82,6 +82,7 @@ struct ContentView: View {
                 ShowBar()
                 Divider()
                 TabView(selection: $tab) {
+                    DesignView().tabItem { Text("Design") }.tag(2)
                     SetupView().tabItem { Text("Setup") }.tag(0)
                     ShowView().tabItem { Text("Show") }.tag(1)
                 }

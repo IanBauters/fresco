@@ -63,6 +63,8 @@ struct SetupView: View {
                             Text(String(format: "%.2f", model.doc.blendCurve)).monospacedDigit().frame(width: 40)
                             Spacer()
                         }
+                        Toggle("Frame blending: mix the two nearest video frames at each refresh (smoother timing between projectors, slightly softer motion)",
+                               isOn: Binding(get: { model.doc.frameBlend }, set: { model.doc.frameBlend = $0; model.changed() }))
                         CanvasPreview()
                             .frame(height: 260)
                     }

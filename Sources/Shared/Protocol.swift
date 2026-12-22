@@ -2,7 +2,7 @@
 import Foundation
 
 enum Fresco {
-    static let version = "0.1.0"
+    static let version = "0.2.0"
     static let bonjourType = "_fresco._tcp"
     static let clockPort: UInt16 = 7700
     /// Seconds between pressing Play and the first frame. Gives every node time to react.
@@ -128,9 +128,10 @@ struct NodeSetup: Codable, Equatable {
     var config: NodeConfig?
     var regions: [CanvasRect]    // every node in the show, in show order (for the blend)
     var selfIndex: Int           // index of this node in `regions`, -1 if not in the show
+    var frameBlend: Bool         // mix the two nearest video frames by display time
 
     static let empty = NodeSetup(number: 0, canvasWidth: 1920, canvasHeight: 1080, blendGamma: 2.2, blendCurve: 1,
-                                 config: nil, regions: [], selfIndex: -1)
+                                 config: nil, regions: [], selfIndex: -1, frameBlend: false)
 }
 
 enum ProgramKind: String, Codable {
@@ -221,6 +222,8 @@ struct NodeStatus: Codable, Equatable {
     var thermal: Int             // ProcessInfo.ThermalState raw value: 0 nominal … 3 critical
     var incoming: TransferProgress?
     var autoStart: Bool
+    var phaseMs: Double          // refresh moment on the shared clock, modulo one refresh period
+    var refreshHz: Double        // measured refresh rate of the projector output
 }
 
 /// One message on the control connection, sent as a JSON frame.
@@ -265,4 +268,64 @@ enum JSON {
 /// Colour of a node in the UI and in Identify, from its position in the show.
 func nodeHue(index: Int) -> Double {
     (Double(index) * 0.618033988749895).truncatingRemainder(dividingBy: 1)
+}
+
+// MARK: - Tolerant decoding
+// Fields added after 0.1.0 may be missing when a node or the conductor runs an older version.
+// Decoding still succeeds, so Fresco can show "different version" instead of losing the node.
+
+extension NodeSetup {
+    private enum Keys: String, CodingKey {
+        case number, canvasWidth, canvasHeight, blendGamma, blendCurve, config, regions, selfIndex, frameBlend
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        number = try c.decode(Int.self, forKey: .number)
+        canvasWidth = try c.decode(Double.self, forKey: .canvasWidth)
+        canvasHeight = try c.decode(Double.self, forKey: .canvasHeight)
+        blendGamma = try c.decode(Double.self, forKey: .blendGamma)
+        blendCurve = try c.decode(Double.self, forKey: .blendCurve)
+        config = try c.decodeIfPresent(NodeConfig.self, forKey: .config)
+        regions = try c.decode([CanvasRect].self, forKey: .regions)
+        selfIndex = try c.decode(Int.self, forKey: .selfIndex)
+        frameBlend = try c.decodeIfPresent(Bool.self, forKey: .frameBlend) ?? false
+    }
+}
+
+extension NodeStatus {
+    private enum Keys: String, CodingKey {
+        case id, name, version, ownership, synced, rttMs, jitterUs, fps, dropped, outputWidth, outputHeight, outputScreen
+        case screens, programState, programDetail, armedHash, locked, inputLock, media, freeDiskGB, thermal, incoming
+        case autoStart, phaseMs, refreshHz
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        version = try c.decode(String.self, forKey: .version)
+        ownership = try c.decode(Ownership.self, forKey: .ownership)
+        synced = try c.decode(Bool.self, forKey: .synced)
+        rttMs = try c.decode(Double.self, forKey: .rttMs)
+        jitterUs = try c.decode(Double.self, forKey: .jitterUs)
+        fps = try c.decode(Double.self, forKey: .fps)
+        dropped = try c.decode(Int.self, forKey: .dropped)
+        outputWidth = try c.decode(Int.self, forKey: .outputWidth)
+        outputHeight = try c.decode(Int.self, forKey: .outputHeight)
+        outputScreen = try c.decode(Int.self, forKey: .outputScreen)
+        screens = try c.decode([ScreenInfo].self, forKey: .screens)
+        programState = try c.decode(String.self, forKey: .programState)
+        programDetail = try c.decode(String.self, forKey: .programDetail)
+        armedHash = try c.decode(String.self, forKey: .armedHash)
+        locked = try c.decode(Bool.self, forKey: .locked)
+        inputLock = try c.decode(String.self, forKey: .inputLock)
+        media = try c.decode([MediaItem].self, forKey: .media)
+        freeDiskGB = try c.decode(Double.self, forKey: .freeDiskGB)
+        thermal = try c.decode(Int.self, forKey: .thermal)
+        incoming = try c.decodeIfPresent(TransferProgress.self, forKey: .incoming)
+        autoStart = try c.decode(Bool.self, forKey: .autoStart)
+        phaseMs = try c.decodeIfPresent(Double.self, forKey: .phaseMs) ?? 0
+        refreshHz = try c.decodeIfPresent(Double.self, forKey: .refreshHz) ?? 0
+    }
 }

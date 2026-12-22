@@ -337,5 +337,92 @@ do {
     }
 }
 
+// MARK: - Design
+
+section("3D design")
+do {
+    // Arches: springing at 0, top at the rise.
+    for pointed in [false, true] {
+        for rise in [3.0, 8.5, 12.0] {
+            check(near(CeilingSurface.arch(0, rise: rise, half: 8.5, pointed: pointed), rise, 1e-9), "arch top = rise (\(pointed ? "pointed" : "round") \(rise))")
+            check(near(CeilingSurface.arch(1, rise: rise, half: 8.5, pointed: pointed), 0, 1e-9), "arch meets the wall")
+        }
+    }
+
+    var m = CeilingModel()
+    m.kind = .pointedCross
+    m.areaX0 = 6; m.areaX1 = 18; m.areaS0 = 0.2; m.areaS1 = 0.8
+    let s = CeilingSurface(m)
+    check(near(s.height(0, 0), m.wallHeight, 1e-6), "vault meets the wall at the corner")
+    check(near(s.height(14.5, 8.5), m.wallHeight + m.rise, 1e-6), "top of the vault in the middle")
+
+    // Canvas ↔ ceiling round trip.
+    var worst = 0.0
+    for u in stride(from: 0.0, through: 1, by: 0.125) {
+        for v in stride(from: 0.0, through: 1, by: 0.125) {
+            let P = s.canvasToWorld(u, v)
+            let (u2, v2) = s.worldToCanvas(P.x, P.y)
+            worst = max(worst, abs(u - u2), abs(v - v2))
+        }
+    }
+    check(worst < 0.002, String(format: "canvas ↔ ceiling round trip (worst %.4f)", worst))
+
+    // Projector: a ray out and back lands on the same output position.
+    var p = VirtualProjector()
+    p.x = 12; p.y = 7; p.z = 1; p.pitch = 80; p.yaw = 20; p.roll = 90; p.throwRatio = 1.5
+    let f = ProjectorFrame(p)
+    var rayOK = true
+    for (ox, oy) in [(0.0, 0.0), (1.0, 0.0), (0.5, 0.5), (0.2, 0.9), (1.0, 1.0)] {
+        guard let P = s.hit(origin: f.position, direction: f.ray(ox, oy)), let o = f.project(P) else { rayOK = false; continue }
+        if !near(o.x, ox, 1e-6) || !near(o.y, oy, 1e-6) { rayOK = false }
+    }
+    check(rayOK, "projector ray and projection agree")
+
+    // Flat ceiling 6 m above a projector pointing straight up: image size and brightness by the book.
+    var flat = CeilingModel()
+    flat.kind = .flat
+    flat.wallHeight = 7
+    let fs = CeilingSurface(flat)
+    var q = VirtualProjector()
+    q.x = 14; q.y = 8; q.z = 1; q.pitch = 90; q.roll = 90; q.throwRatio = 1.5
+    q.model.offset = 0
+    let qf = ProjectorFrame(q)
+    let left = fs.hit(origin: qf.position, direction: qf.ray(0, 0.5))!, rightP = fs.hit(origin: qf.position, direction: qf.ray(1, 0.5))!
+    check(near(length3(rightP - left), 6 / 1.5, 1e-6), "image width = distance / throw ratio")
+    let expected = q.model.lumens / ((6 / 1.5) * (6 / 1.5 * q.model.aspect))
+    let centreLux = qf.lux(at: fs.point(14, 8), normal: fs.normal(14, 8))
+    check(near(centreLux, expected, expected * 0.001), String(format: "brightness in the centre (%.0f lux)", centreLux))
+
+    // Starting warp: for a flat ceiling and a straight projector the warp is close to a rectangle.
+    if let plan = DesignPlanner.plan(q, surface: fs, canvasWidth: 2900, canvasHeight: 1700) {
+        check(plan.region.isValid && plan.warp.isValid, "plan gives a region and a warp")
+        check(plan.hitFraction > 0.99, "whole image on the ceiling")
+        let corners = [plan.warp.point(0, 0), plan.warp.point(8, 0), plan.warp.point(0, 8), plan.warp.point(8, 8)]
+        check(corners.allSatisfy { $0.x >= -0.01 && $0.x <= 1.01 && $0.y >= -0.01 && $0.y <= 1.01 }, "warp corners inside the image")
+    } else {
+        check(false, "plan for a straight projector")
+    }
+
+    // Automatic placement: 5 × 2 tiles on part of the vault.
+    let placed = DesignPlanner.autoPlace(surface: s, cols: 5, rows: 2, overlap: 0.15, lensHeight: 1, model: .epsonEBL260F, nodeIDs: ["a", "b"])
+    check(placed.projectors.count == 10, "ten projectors placed")
+    check(placed.projectors[0].nodeID == "a" && placed.projectors[2].nodeID == nil, "projectors linked to nodes in order")
+    let analysis = DesignAnalysis.compute(surface: s, projectors: placed.projectors, cols: 81, rows: 49)
+    check(analysis.coveredFraction > 0 && analysis.meanLux > 0, String(format: "coverage %.0f %%, mean %.0f lux", analysis.coveredFraction * 100, analysis.meanLux))
+    print(String(format: "  10 × EB-L260F on 12 × %.1f m of vault: %.0f %% lit, min %.0f lux, mean %.0f lux, %d warnings",
+                 s.areaSize.across, analysis.coveredFraction * 100, analysis.minLux, analysis.meanLux, placed.warnings.count))
+
+    // Largest rectangle helper.
+    var g = [Bool](repeating: false, count: 10 * 6)
+    for j in 1..<5 { for i in 2..<9 { g[j * 10 + i] = true } }
+    let r = DesignPlanner.largestRectangle(g, 10, 6)
+    check(r?.x0 == 2 && r?.x1 == 9 && r?.y0 == 1 && r?.y1 == 5, "largest rectangle")
+
+    // Scan import: a flat downward-facing square 10 m up.
+    let tri: [(Vec3, Vec3, Vec3)] = [(Vec3(0, 0, 10), Vec3(0, 5, 10), Vec3(8, 0, 10)), (Vec3(8, 0, 10), Vec3(0, 5, 10), Vec3(8, 5, 10))]
+    let grid = ScanImport.heightGrid(triangles: tri, cols: 9, rows: 6)
+    check(grid != nil && near(grid!.length, 8) && near(grid!.width, 5) && grid!.heights.allSatisfy { abs($0 - 10) < 1e-4 }, "scan to height grid")
+}
+
 print("\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -31,6 +31,8 @@ struct ShowDocument: Codable {
     var masterSignature: String?
     var renders: [String: RenderRecord] = [:]
     var loop = false
+    var frameBlend = false
+    var design = DesignDocument()
 
     init(token: String) { self.token = token }
 
@@ -52,6 +54,8 @@ struct ShowDocument: Codable {
         masterSignature = try c.decodeIfPresent(String.self, forKey: .masterSignature)
         renders = try c.decodeIfPresent([String: RenderRecord].self, forKey: .renders) ?? [:]
         loop = try c.decodeIfPresent(Bool.self, forKey: .loop) ?? false
+        frameBlend = try c.decodeIfPresent(Bool.self, forKey: .frameBlend) ?? false
+        design = (try? c.decodeIfPresent(DesignDocument.self, forKey: .design)) ?? DesignDocument()
         order = order.filter { nodes[$0] != nil }
     }
 }
@@ -119,6 +123,17 @@ final class ShowModel: ObservableObject {
     /// So a restart of Fresco during a show never stops or unlocks the show.
     @Published private(set) var inControl = false
 
+    // Design tab
+    @Published var designSelection: String?
+    @Published var designAnalysis: DesignAnalysis?
+    @Published var designPlans: [String: NodePlan] = [:]
+    @Published var designWarnings: [String] = []
+    @Published var designBusy = false
+    @Published var designAnalysisVersion = 0
+    var designGeneration = 0
+    var designWork: DispatchWorkItem?
+    var sculptUndo: CeilingModel?
+
     let engine: ConductorEngine
     private let cancelRender = Locked(false)
     private var pushScheduled = false
@@ -148,6 +163,7 @@ final class ShowModel: ObservableObject {
         engine = ConductorEngine(token: doc.token, conductorName: (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Fresco")
         engine.onUpdate = { [weak self] nodes in self?.engineUpdated(nodes) }
         engine.start()
+        scheduleDesignAnalysis()
         ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { @Sendable [weak self] _ in
             Task { @MainActor in self?.now = hostNow() }
         }
@@ -240,7 +256,7 @@ final class ShowModel: ObservableObject {
         for (i, id) in order.enumerated() {
             setups[id] = NodeSetup(number: i + 1, canvasWidth: doc.canvasWidth, canvasHeight: doc.canvasHeight,
                                    blendGamma: doc.blendGamma, blendCurve: doc.blendCurve, config: doc.nodes[id],
-                                   regions: regions, selfIndex: i)
+                                   regions: regions, selfIndex: i, frameBlend: doc.frameBlend)
             let editing = !locked && warpOnProjector && selectedID == id
             overlays[id] = Overlay(identify: identify && !locked, warpGrid: editing, selectedPoint: editing ? selectedPoint : -1)
         }
@@ -580,6 +596,7 @@ final class ShowModel: ObservableObject {
     /// Why a node is not ready to play, or nil.
     func readiness(_ row: NodeRow) -> String? {
         guard row.connected, let s = row.status, !row.stale else { return "not connected" }
+        guard s.version == Fresco.version else { return "Fresco Node \(s.version), needs \(Fresco.version)" }
         guard s.synced else { return "clock not synced" }
         guard let rec = doc.renders[row.id] else { return "no file" }
         guard s.armedHash == rec.hash else { return s.programState == "error" ? s.programDetail : "not armed" }
@@ -638,6 +655,32 @@ final class ShowModel: ObservableObject {
             if case .playing = self.mode, self.hasEnded { self.mode = .black }
             self.pushNow()
         }
+    }
+
+    // MARK: - Refresh phase
+
+    /// Each node's refresh moment relative to the first node, in ms (−period/2 … +period/2).
+    var phaseOffsets: [String: Double] {
+        let live = rows.compactMap { row -> (String, Double, Double)? in
+            guard row.connected, let s = row.status, s.refreshHz > 1 else { return nil }
+            return (row.id, s.phaseMs, 1000 / s.refreshHz)
+        }
+        guard let first = live.first else { return [:] }
+        var out: [String: Double] = [:]
+        for (id, phase, period) in live {
+            var d = (phase - first.1).truncatingRemainder(dividingBy: period)
+            if d > period / 2 { d -= period }
+            if d < -period / 2 { d += period }
+            out[id] = d
+        }
+        return out
+    }
+
+    /// Largest difference in refresh moment between two nodes, in ms.
+    var phaseSpread: Double? {
+        let v = Array(phaseOffsets.values)
+        guard v.count >= 2, let lo = v.min(), let hi = v.max() else { return nil }
+        return hi - lo
     }
 
     // MARK: - Show file backup

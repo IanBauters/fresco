@@ -248,7 +248,9 @@ final class NodeController {
             media: library.items, freeDiskGB: Double(library.freeSpace) / 1e9,
             thermal: ProcessInfo.processInfo.thermalState.rawValue,
             incoming: network.transferProgress,
-            autoStart: AutoStart.isManaged)
+            autoStart: AutoStart.isManaged,
+            phaseMs: stats.phaseMs,
+            refreshHz: stats.refreshHz)
         network.send(status: status)
         updateStatusView(status)
     }

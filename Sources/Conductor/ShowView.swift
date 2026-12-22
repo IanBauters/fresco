@@ -56,6 +56,15 @@ struct ShowView: View {
 
                 GroupBox("Nodes") {
                     VStack(spacing: 0) {
+                        if let spread = model.phaseSpread {
+                            HStack {
+                                Text(String(format: "Refresh timing differs up to %.1f ms between projectors.", spread))
+                                Text("Macs cannot lock their refresh (no genlock). Content at the projector refresh rate keeps this small.")
+                                    .foregroundStyle(.secondary).font(.caption)
+                                Spacer()
+                            }
+                            .padding(.bottom, 6)
+                        }
                         ForEach(model.rows) { row in
                             NodeShowRow(row: row)
                             Divider()
@@ -158,6 +167,10 @@ struct NodeShowRow: View {
                     .frame(width: 200, alignment: .leading)
             }
             if let s = row.status, row.connected {
+                if let p = model.phaseOffsets[row.id] {
+                    Text(String(format: "%+.1f ms", p)).monospacedDigit().foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
+                        .help("Refresh moment compared with node 1")
+                }
                 Text(String(format: "%.0f fps", s.fps)).monospacedDigit().frame(width: 60, alignment: .trailing)
                 Text("\(s.dropped) dropped").monospacedDigit().foregroundStyle(s.dropped > 0 ? .orange : .secondary).frame(width: 90, alignment: .trailing)
                 Text(String(format: "%.0f GB free", s.freeDiskGB)).foregroundStyle(.secondary).frame(width: 90, alignment: .trailing)

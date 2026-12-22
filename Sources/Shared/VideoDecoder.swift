@@ -177,6 +177,17 @@ final class VideoDecoder {
         }
     }
 
+    /// The frame due at `t`, the frame after it (if decoded) and how far `t` is between them (0…1).
+    /// Used for frame blending. Returns nil before the first frame is due.
+    func framePair(at t: Double) -> (CVPixelBuffer, CVPixelBuffer?, Double)? {
+        guard let current = frame(at: t) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        guard frames.count >= 2, frames[0].buffer === current else { return (current, nil, 0) }
+        let p0 = frames[0].pts, p1 = frames[1].pts
+        guard p1 > p0 else { return (current, nil, 0) }
+        return (current, frames[1].buffer, min(max((t - p0) / (p1 - p0), 0), 1))
+    }
+
     /// The frame that should be on screen at media time `t` (seconds since the program started).
     /// Returns nil before the first frame is due.
     func frame(at t: Double) -> CVPixelBuffer? {

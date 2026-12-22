@@ -7,6 +7,7 @@
 // 14 identify 15 warpGrid 16 cols 17 rows 18 selectedPoint 19 hue
 // 20..23 fileRect x0 y0 x1 y1 (canvas area of the video file)
 // 24 outputAspect (w/h)  25 numberAspect (w/h of the number texture)
+// 26 frame blend: weight of the next video frame (0 = off)
 // 32… regions as x0 y0 x1 y1, in show order, max 32
 #include <metal_stdlib>
 using namespace metal;
@@ -129,6 +130,8 @@ fragment float4 fmain(VOut in [[stage_in]],
                       texture2d<float> texY [[texture(0)]],
                       texture2d<float> texC [[texture(1)]],
                       texture2d<float> texNumber [[texture(2)]],
+                      texture2d<float> texY2 [[texture(3)]],
+                      texture2d<float> texC2 [[texture(4)]],
                       sampler smp [[sampler(0)]]) {
     float2 S = float2(u[0], u[1]);
     float2 p = in.cuv;
@@ -143,6 +146,10 @@ fragment float4 fmain(VOut in [[stage_in]],
         float4 fr = float4(u[20], u[21], u[22], u[23]);
         float2 uv = (p - fr.xy) / max(fr.zw - fr.xy, float2(1.0));
         col = yuv709(texY.sample(smp, uv).r, texC.sample(smp, uv).rg);
+        if (u[26] > 0.001) {
+            float3 next = yuv709(texY2.sample(smp, uv).r, texC2.sample(smp, uv).rg);
+            col = mix(col, next, u[26]);
+        }
     }
 
     col = clamp(col * float3(u[11], u[12], u[13]) * u[9], 0.0, 1.0);

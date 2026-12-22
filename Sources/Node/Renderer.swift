@@ -63,6 +63,8 @@ struct RenderStats {
     var outputWidth = 0
     var outputHeight = 0
     var lateFrames = 0
+    var phaseMs: Double = 0      // refresh moment on the shared clock, modulo one period
+    var refreshHz: Double = 0
 }
 
 private final class DisplayLinkTarget: NSObject, CAMetalDisplayLinkDelegate {
@@ -213,6 +215,7 @@ final class Renderer {
         let setup = input.setup
         if let cfg = setup.config, setup.selfIndex >= 0, let m = ensureMesh(MeshKey(warp: cfg.warp, region: cfg.region)) {
             var yTex = dummyY, cTex = dummyC
+            var y2Tex = dummyY, c2Tex = dummyC
             for i in uniforms.indices { uniforms[i] = 0 }
             let shared = presentAt + clock.offset + cfg.delayMs / 1000
             let program = input.program
@@ -229,11 +232,19 @@ final class Renderer {
                 if let start = program.start, let decoder = input.decoder, let rect = program.fileRect {
                     let t = shared - start
                     let ended = !program.loop && program.duration > 0 && t >= program.duration
-                    if t >= 0, !ended, let pb = decoder.frame(at: t), let tex = makeTextures(pb) {
+                    if t >= 0, !ended, let pair = decoder.framePair(at: t), let tex = makeTextures(pair.0) {
                         uniforms[3] = 2
                         yTex = tex.y
                         cTex = tex.c
                         keepAlive = tex.refs
+                        y2Tex = tex.y
+                        c2Tex = tex.c
+                        if setup.frameBlend, let next = pair.1, pair.2 > 0.001, let tex2 = makeTextures(next) {
+                            y2Tex = tex2.y
+                            c2Tex = tex2.c
+                            keepAlive += tex2.refs
+                            uniforms[26] = Float(pair.2)
+                        }
                         uniforms[20] = Float(rect.x0)
                         uniforms[21] = Float(rect.y0)
                         uniforms[22] = Float(rect.x1)
@@ -282,6 +293,8 @@ final class Renderer {
             enc.setFragmentTexture(yTex, index: 0)
             enc.setFragmentTexture(cTex, index: 1)
             enc.setFragmentTexture(numberTex, index: 2)
+            enc.setFragmentTexture(y2Tex, index: 3)
+            enc.setFragmentTexture(c2Tex, index: 4)
             enc.setFragmentSamplerState(sampler, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: m.indexCount, indexType: .uint32,
                                       indexBuffer: m.indices, indexBufferOffset: 0)
@@ -297,6 +310,28 @@ final class Renderer {
         cb.commit()
 
         updateStats(present: presentAt, width: drawable.texture.width, height: drawable.texture.height)
+        updatePhase(present: presentAt)
+    }
+
+    private var periodEstimate = 0.0
+    private var lastPhasePresent = 0.0
+
+    /// Measures the refresh period and where each refresh falls on the shared clock.
+    /// Macs cannot shift their refresh, so this is shown, not corrected.
+    private func updatePhase(present: Double) {
+        defer { lastPhasePresent = present }
+        guard lastPhasePresent > 0 else { return }
+        let dt = present - lastPhasePresent
+        guard dt > 0.004, dt < 0.05 else { return }
+        periodEstimate = periodEstimate == 0 ? dt : periodEstimate * 0.98 + dt * 0.02
+        guard frameCount % 15 == 0, periodEstimate > 0 else { return }
+        let shared = present + clock.offset
+        let phase = shared - floor(shared / periodEstimate) * periodEstimate
+        let period = periodEstimate
+        stats.update {
+            $0.phaseMs = phase * 1000
+            $0.refreshHz = 1 / period
+        }
     }
 
     private func updateStats(present: Double, width: Int, height: Int) {
