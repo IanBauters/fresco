@@ -9,7 +9,10 @@ import Network
 final class ClockServer {
     private let queue = DispatchQueue(label: "fresco.clock.server", qos: .userInteractive)
     private var listener: NWListener?
-    private(set) var failure: String?
+    private let failureText = Locked<String?>(nil)
+
+    /// Why the clock server could not start, or nil.
+    var failure: String? { failureText.get() }
 
     func start() {
         do {
@@ -22,12 +25,12 @@ final class ClockServer {
                 self.serve(c)
             }
             l.stateUpdateHandler = { [weak self] state in
-                if case .failed(let e) = state { self?.failure = "clock port \(Fresco.clockPort): \(e)" }
+                if case .failed(let e) = state { self?.failureText.set("Clock port \(Fresco.clockPort) is not available: \(e)") }
             }
             l.start(queue: queue)
             listener = l
         } catch {
-            failure = "clock: \(error)"
+            failureText.set("Clock: \(error)")
         }
     }
 

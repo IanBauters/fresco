@@ -2,10 +2,19 @@
 import Foundation
 import Network
 import SystemConfiguration
+import IOKit
 
 enum NodeIdentity {
-    /// Stable ID of this Mac for Fresco. Kept when the computer is renamed.
+    /// Stable ID of this Mac for Fresco: the hardware UUID. It stays the same when the Mac is renamed,
+    /// and it is different on every Mac, also when a disk image was cloned to several Macs.
     static let id: String = {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        defer { IOObjectRelease(service) }
+        if service != 0,
+           let value = IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String,
+           !value.isEmpty {
+            return value
+        }
         let key = "NodeID"
         if let s = UserDefaults.standard.string(forKey: key), !s.isEmpty { return s }
         let s = UUID().uuidString

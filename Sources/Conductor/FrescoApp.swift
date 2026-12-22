@@ -113,6 +113,9 @@ struct ShowBar: View {
                 Text("Fresco just opened: the nodes keep what they show until you press a button.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            if let problem = model.engine.clockServer.failure {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            }
             if model.locked {
                 Label("iMacs locked", systemImage: "lock.fill").foregroundStyle(.red).font(.headline)
             }
