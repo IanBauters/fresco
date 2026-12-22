@@ -38,7 +38,7 @@ struct RenderError: Error, CustomStringConvertible {
     init(_ d: String) { description = d }
 }
 
-final class CropRenderer {
+final class CropRenderer: @unchecked Sendable {
     let master: URL
     let canvasWidth: Double
     let canvasHeight: Double
