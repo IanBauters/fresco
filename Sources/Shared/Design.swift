@@ -506,10 +506,12 @@ enum DesignPlanner {
             }
         }
         guard let cells = largestRectangle(occupied, gw, gh) else { return nil }
-        let region = CanvasRect(x0: (Double(cells.x0) / Double(gw) * W).rounded(.up),
-                                y0: (Double(cells.y0) / Double(gh) * H).rounded(.up),
-                                x1: (Double(cells.x1) / Double(gw) * W).rounded(.down),
-                                y1: (Double(cells.y1) / Double(gh) * H).rounded(.down))
+        // Only the cell centres are known to be lit: trim the rectangle to the centres of its edge cells,
+        // so the region never pokes out past the edge of the image.
+        let region = CanvasRect(x0: ((Double(cells.x0) + 0.5) / Double(gw) * W).rounded(.up),
+                                y0: ((Double(cells.y0) + 0.5) / Double(gh) * H).rounded(.up),
+                                x1: ((Double(cells.x1) - 0.5) / Double(gw) * W).rounded(.down),
+                                y1: ((Double(cells.y1) - 0.5) / Double(gh) * H).rounded(.down))
         guard region.isValid else { return nil }
 
         // Warp: where does the projector have to draw each control point of the region?
