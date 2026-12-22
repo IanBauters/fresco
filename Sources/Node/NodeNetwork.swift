@@ -28,6 +28,9 @@ final class NodeNetwork {
     private var listener: NWListener?
     private var control: FrameLink?
     private var receiving: TransferReceiver?
+    private var receivingLink: FrameLink?
+    /// Every open connection, so it stays alive until it closes.
+    private var connections: [ObjectIdentifier: FrameLink] = [:]
     private var ownerToken: String?
     private let lockedFlag = Locked(false)
     private let connectedName = Locked<String?>(nil)
@@ -94,6 +97,9 @@ final class NodeNetwork {
     private func accept(_ c: NWConnection) {
         let connQueue = DispatchQueue(label: "fresco.node.conn", qos: .userInitiated)
         let link = FrameLink(c, queue: connQueue)
+        let key = ObjectIdentifier(link)
+        queue.async { self.connections[key] = link }
+        link.onClose = { [weak self] in self?.queue.async { self?.connectionClosed(key) } }
         var identified = false
         link.onFrame = { [weak self, weak link] kind, data in
             guard let self, let link else { return }
@@ -148,17 +154,22 @@ final class NodeNetwork {
         if let old = control, old !== link { old.close() }
         control = link
         connectedName.set(hello.conductorName)
-        link.onClose = { [weak self, weak link] in
-            self?.queue.async {
-                guard let self else { return }
-                if self.control === link {
-                    self.control = nil
-                    self.connectedName.set(nil)
-                }
-            }
-        }
         if case .hostPort(let host, _) = link.connection.endpoint {
             clock.start(host: host, port: hello.clockPort)
+        }
+    }
+
+    private func connectionClosed(_ key: ObjectIdentifier) {
+        guard let link = connections.removeValue(forKey: key) else { return }
+        if control === link {
+            control = nil
+            connectedName.set(nil)
+        }
+        if receivingLink === link {
+            receiving?.connectionLost()
+            receiving = nil
+            receivingLink = nil
+            incoming.set(nil)
         }
     }
 
@@ -191,18 +202,19 @@ final class NodeNetwork {
             return
         }
         receiving = receiver
+        receivingLink = link
         receiver.onProgress = { [weak self] p in self?.incoming.set(p) }
         receiver.onFinished = { [weak self] ok in
             self?.queue.async {
                 guard let self else { return }
                 self.receiving = nil
+                self.receivingLink = nil
                 self.incoming.set(nil)
                 if ok { self.onMediaChanged?() }
             }
         }
         // Data frames are handled on the connection's own queue (disk writes never block control).
         link.onFrame = { [weak receiver] kind, data in receiver?.handle(kind, data) }
-        link.onClose = { [weak receiver] in receiver?.connectionLost() }
         incoming.set(TransferProgress(name: header.name, received: 0, total: header.size))
         link.send(json: TransferReply(ok: true, error: nil))
     }
