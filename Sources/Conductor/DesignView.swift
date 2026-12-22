@@ -6,7 +6,7 @@ struct DesignView: View {
     @EnvironmentObject var model: ShowModel
     @State private var mode = DesignViewMode.projectors
     @State private var flip = false
-    @State private var sculpting = false
+    @State private var tool = DesignTool.look
     @State private var radius = 2.0
     @State private var strength = 1.0
     @State private var cameraToken = 0
@@ -16,29 +16,36 @@ struct DesignView: View {
     var body: some View {
         HSplitView {
             ZStack(alignment: .topLeading) {
-                DesignSceneView(model: model, mode: mode, flipPreview: flip, sculpting: sculpting,
+                DesignSceneView(model: model, mode: mode, flipPreview: flip, sculpting: tool == .sculpt, aiming: tool == .aim,
                                 brushRadius: radius, brushStrength: strength, resetCamera: cameraToken)
                 VStack(alignment: .leading, spacing: 6) {
-                    Picker("", selection: $mode) {
-                        ForEach(DesignViewMode.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 460)
-                    HStack {
+                    HStack(spacing: 10) {
+                        Picker("", selection: $mode) {
+                            ForEach(DesignViewMode.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 440)
                         Button("Reset View") { cameraToken += 1 }
+                    }
+                    HStack(spacing: 10) {
+                        Picker("", selection: $tool) {
+                            ForEach(DesignTool.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 300)
                         if mode == .canvas || mode == .video {
                             Toggle("Flip preview", isOn: $flip)
                         }
-                        if mode == .brightness {
-                            Text("blue: dark · green · yellow · red: 400 lux and more").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if sculpting {
-                            Text("Push/pull: drag up on the ceiling to raise it, drag down to lower it.")
-                                .font(.caption).padding(4).background(.orange.opacity(0.85)).foregroundStyle(.black)
-                        }
+                    }
+                    if let hint = hint {
+                        Text(hint).font(.caption).foregroundStyle(.white.opacity(0.85))
                     }
                 }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.62)))
+                .environment(\.colorScheme, .dark)
                 .padding(10)
             }
             .frame(minWidth: 520)
@@ -47,6 +54,8 @@ struct DesignView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     summary
                     ceilingSection
+                    roomSection
+                    zoneSection
                     sculptSection
                     projectorsSection
                     if let id = model.designSelection, model.design.projectors.contains(where: { $0.id == id }) {
@@ -59,6 +68,17 @@ struct DesignView: View {
             .frame(minWidth: 340, idealWidth: 380, maxWidth: 460)
         }
         .sheet(isPresented: $showScanOptions) { scanSheet }
+    }
+
+    private var hint: String? {
+        switch tool {
+        case .sculpt: return "Push/pull: drag up on the ceiling to raise it, drag down to lower it."
+        case .aim:
+            return model.designSelection == nil ? "Aim: first select a projector in the list."
+                                                : "Aim: click a point on the ceiling. The selected projector turns to it."
+        case .look:
+            return mode == .brightness ? "Blue: dark · green · yellow · red: 400 lux and more" : nil
+        }
     }
 
     // MARK: Summary
@@ -160,12 +180,63 @@ struct DesignView: View {
         }
     }
 
+    // MARK: Side aisles and keep-free zone
+
+    private var roomSection: some View {
+        GroupBox("Side aisles and arcades") {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Side aisles behind arcades (both sides)", isOn: Binding(
+                    get: { model.design.ceiling.aisleDepth > 0 },
+                    set: { on in model.updateDesign { $0.ceiling.aisleDepth = on ? max($0.ceiling.aisleDepth, 4) : 0 } }))
+                if model.design.ceiling.aisleDepth > 0 {
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                        metres("Aisle depth", \.aisleDepth)
+                        metres("Arch opening width", \.archWidth)
+                        metres("Pier width", \.pierWidth)
+                        metres("Arch height (top)", \.archHeight)
+                        metres("First opening at", \.arcadeStart)
+                    }
+                    Text("Measure the arch height from the floor to the top of the opening. Fresco warns when light hits a pier or the wall above the arches.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(4)
+        }
+    }
+
+    private var zoneSection: some View {
+        GroupBox("Keep-free zone (audience and orchestra)") {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Use a keep-free zone", isOn: Binding(get: { model.design.ceiling.zoneOn },
+                                                             set: { v in model.updateDesign { $0.ceiling.zoneOn = v } }))
+                if model.design.ceiling.zoneOn {
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                        metres("From (along)", \.zoneX0)
+                        metres("To (along)", \.zoneX1)
+                        metres("From (across)", \.zoneY0)
+                        metres("To (across)", \.zoneY1)
+                        metres("Height", \.zoneHeight)
+                    }
+                    Button("Whole Nave") {
+                        model.updateDesign { d in
+                            d.ceiling.zoneX0 = 0; d.ceiling.zoneX1 = d.ceiling.length
+                            d.ceiling.zoneY0 = 0; d.ceiling.zoneY1 = d.ceiling.width
+                        }
+                    }
+                    Text("Across is measured from the left arcade line (0) to the right one. Use the height of standing people, music stands and the tallest instruments.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(4)
+        }
+    }
+
     // MARK: Push / pull
 
     private var sculptSection: some View {
         GroupBox("Push and pull") {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Push/pull the ceiling", isOn: $sculpting)
+                Text("Choose Push/pull above the 3D view, then drag on the ceiling.").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text("Brush")
                     Slider(value: $radius, in: 0.3...8)
@@ -240,8 +311,22 @@ struct DesignView: View {
                     }
                     .frame(width: 80)
                 }
-                Text("Place Automatically puts one projector under each tile of the Arrange grid (Setup tab: \(model.doc.arrangeCols) × \(model.doc.arrangeRows), \(Int(model.doc.arrangeOverlap)) % overlap), pointing up, lens at:")
+                Picker("Placement", selection: Binding(get: { model.design.placement }, set: { v in model.updateDesign { $0.placement = v } })) {
+                    ForEach(PlacementMode.allCases) { Text($0.title).tag($0) }
+                }
+                Text(model.design.placement == .crossed
+                     ? "Place Automatically gives each tile of the Arrange grid (Setup tab: \(model.doc.arrangeCols) × \(model.doc.arrangeRows), \(Int(model.doc.arrangeOverlap)) % overlap) a projector on the opposite side of the room, aimed across. With side aisles, each lens goes to the centre of an arch opening."
+                     : "Place Automatically puts one projector under each tile of the Arrange grid (Setup tab: \(model.doc.arrangeCols) × \(model.doc.arrangeRows), \(Int(model.doc.arrangeOverlap)) % overlap), pointing up.")
                     .font(.caption).foregroundStyle(.secondary)
+                if model.design.placement == .crossed {
+                    HStack {
+                        Text("Lens")
+                        TextField("", value: Binding(get: { model.design.sideSetback }, set: { v in model.updateDesign { $0.sideSetback = v } }),
+                                  format: .number.precision(.fractionLength(0...2))).frame(width: 60)
+                        Text("m behind the arcade line (negative: in the nave)")
+                    }
+                }
+                Text("Lens height above the floor:").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     TextField("", value: Binding(get: { model.design.floorHeight }, set: { v in model.updateDesign { $0.floorHeight = max(0, v) } }),
                               format: .number.precision(.fractionLength(0...2))).frame(width: 60)
@@ -289,6 +374,18 @@ struct DesignView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(4)
+        }
+    }
+}
+
+enum DesignTool: String, CaseIterable, Identifiable {
+    case look, sculpt, aim
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .look: return "Look around"
+        case .sculpt: return "Push/pull"
+        case .aim: return "Aim"
         }
     }
 }

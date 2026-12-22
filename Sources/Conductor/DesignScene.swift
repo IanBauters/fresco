@@ -20,6 +20,8 @@ enum DesignViewMode: String, CaseIterable, Identifiable {
 /// SCNView with push/pull on the ceiling and click-to-select on projectors.
 final class DesignSCNView: SCNView {
     var sculptMode = false
+    var aimMode = false
+    var onAim: ((Double, Double) -> Void)?
     var onSculptBegin: (() -> Void)?
     var onSculpt: ((Double, Double, Double) -> Void)?
     var onSelectProjector: ((String) -> Void)?
@@ -28,6 +30,11 @@ final class DesignSCNView: SCNView {
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         let hits = hitTest(p, options: [SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue])
+        if aimMode, let h = hits.first(where: { $0.node.name == "surface" }) {
+            let w = h.worldCoordinates
+            onAim?(Double(w.x), -Double(w.z))
+            return
+        }
         if sculptMode, let h = hits.first(where: { $0.node.name == "surface" }) {
             let w = h.worldCoordinates
             sculptPoint = (Double(w.x), -Double(w.z))
@@ -67,6 +74,7 @@ struct DesignSceneView: NSViewRepresentable {
     var mode: DesignViewMode
     var flipPreview: Bool
     var sculpting: Bool
+    var aiming: Bool
     var brushRadius: Double
     var brushStrength: Double
     var resetCamera: Int
@@ -88,6 +96,8 @@ struct DesignSceneView: NSViewRepresentable {
         let model = self.model
         let radius = brushRadius, strength = brushStrength
         v.sculptMode = sculpting
+        v.aimMode = aiming
+        v.onAim = { x, y in model.aimSelected(x: x, y: y) }
         v.allowsCameraControl = true
         v.onSculptBegin = { model.beginSculpt() }
         v.onSculpt = { x, y, amount in model.sculpt(x: x, y: y, amount: amount * strength, radius: radius) }
@@ -243,7 +253,8 @@ final class DesignSceneCoordinator {
     private func rebuildRoom() {
         guard let surface, let c = ceiling else { return }
         roomNode.childNodes.forEach { $0.removeFromParentNode() }
-        let floor = SCNBox(width: CGFloat(c.length), height: 0.02, length: CGFloat(c.width), chamferRadius: 0)
+        let aisle = surface.hasAisles ? c.aisleDepth : 0
+        let floor = SCNBox(width: CGFloat(c.length), height: 0.02, length: CGFloat(c.width + 2 * aisle), chamferRadius: 0)
         let fm = SCNMaterial()
         fm.lightingModel = .constant
         fm.diffuse.contents = NSColor(calibratedWhite: 0.13, alpha: 1)
@@ -251,15 +262,55 @@ final class DesignSceneCoordinator {
         let floorNode = SCNNode(geometry: floor)
         floorNode.position = scn(Vec3(c.length / 2, c.width / 2, -0.01))
         roomNode.addChildNode(floorNode)
-        // Walls: outline at the floor and at the springing line, and the corners.
+
         let L = c.length, W = c.width, h = surface.height(0, 0)
         var pts: [Vec3] = []
-        let corners = [Vec3(0, 0, 0), Vec3(L, 0, 0), Vec3(L, W, 0), Vec3(0, W, 0)]
-        for k in 0..<4 {
-            let a = corners[k], b = corners[(k + 1) % 4]
-            pts += [a, b, a + Vec3(0, 0, h), b + Vec3(0, 0, h), a, a + Vec3(0, 0, h)]
+        if aisle > 0 {
+            // Arcades on both sides: the outline of every arch, and the outer walls of the aisles.
+            let r = c.archWidth / 2, spring = c.archHeight - r
+            for side in [0.0, W] {
+                pts += [Vec3(0, side, 0), Vec3(L, side, 0), Vec3(0, side, h), Vec3(L, side, h)]
+                for xc in surface.openingCentres {
+                    var arch: [Vec3] = [Vec3(xc - r, side, 0), Vec3(xc - r, side, spring)]
+                    let steps = 16
+                    for k in 0...steps {
+                        let a = Double.pi * (1 - Double(k) / Double(steps))
+                        arch.append(Vec3(xc + r * cos(a), side, spring + r * sin(a)))
+                    }
+                    arch.append(Vec3(xc + r, side, 0))
+                    for k in 0..<(arch.count - 1) { pts += [arch[k], arch[k + 1]] }
+                }
+                let outer = side == 0 ? -aisle : W + aisle
+                pts += [Vec3(0, outer, 0), Vec3(L, outer, 0), Vec3(0, outer, c.archHeight), Vec3(L, outer, c.archHeight),
+                        Vec3(0, outer, 0), Vec3(0, outer, c.archHeight), Vec3(L, outer, 0), Vec3(L, outer, c.archHeight),
+                        Vec3(0, outer, c.archHeight), Vec3(0, side, c.archHeight), Vec3(L, outer, c.archHeight), Vec3(L, side, c.archHeight)]
+            }
+            pts += [Vec3(0, 0, 0), Vec3(0, 0, h), Vec3(L, 0, 0), Vec3(L, 0, h), Vec3(0, W, 0), Vec3(0, W, h), Vec3(L, W, 0), Vec3(L, W, h)]
+        } else {
+            let corners = [Vec3(0, 0, 0), Vec3(L, 0, 0), Vec3(L, W, 0), Vec3(0, W, 0)]
+            for k in 0..<4 {
+                let a = corners[k], b = corners[(k + 1) % 4]
+                pts += [a, b, a + Vec3(0, 0, h), b + Vec3(0, 0, h), a, a + Vec3(0, 0, h)]
+            }
         }
-        roomNode.addChildNode(lines(pts, colour: NSColor(calibratedWhite: 0.35, alpha: 1)))
+        roomNode.addChildNode(lines(pts, colour: NSColor(calibratedWhite: 0.45, alpha: 1)))
+
+        // Keep-free zone: a see-through orange block.
+        if c.zoneOn, c.zoneX1 > c.zoneX0, c.zoneY1 > c.zoneY0, c.zoneHeight > 0 {
+            let box = SCNBox(width: CGFloat(c.zoneX1 - c.zoneX0), height: CGFloat(c.zoneHeight),
+                             length: CGFloat(c.zoneY1 - c.zoneY0), chamferRadius: 0)
+            let zm = SCNMaterial()
+            zm.lightingModel = .constant
+            zm.diffuse.contents = NSColor.systemOrange.withAlphaComponent(0.18)
+            zm.isDoubleSided = true
+            zm.writesToDepthBuffer = false
+            box.materials = [zm]
+            let zn = SCNNode(geometry: box)
+            zn.position = scn(Vec3((c.zoneX0 + c.zoneX1) / 2, (c.zoneY0 + c.zoneY1) / 2, c.zoneHeight / 2))
+            zn.renderingOrder = 10
+            roomNode.addChildNode(zn)
+        }
+
         // Projection area outline, just below the ceiling.
         var area: [Vec3] = []
         let steps = 48
@@ -349,14 +400,14 @@ final class DesignSceneCoordinator {
                     c.w = 1
                     colours[k] = c
                 } else {
-                    colours[k] = inArea ? SIMD4(0.45, 0.06, 0.06, 1) : SIMD4(0.22, 0.22, 0.24, 1)
+                    colours[k] = inArea ? SIMD4(0.45, 0.06, 0.06, 1) : SIMD4(0.34, 0.34, 0.36, 1)
                 }
             case .brightness:
                 let lux = valid ? Double(a!.lux[k]) : 0
-                colours[k] = lux > 0 ? heat(lux / 400) : (inArea ? SIMD4(0.3, 0, 0, 1) : SIMD4(0.12, 0.12, 0.12, 1))
+                colours[k] = lux > 0 ? heat(lux / 400) : (inArea ? SIMD4(0.3, 0, 0, 1) : SIMD4(0.3, 0.3, 0.32, 1))
             case .canvas, .video:
                 if !inArea {
-                    colours[k] = SIMD4(0.12, 0.12, 0.12, 1)
+                    colours[k] = SIMD4(0.3, 0.3, 0.32, 1)
                 } else {
                     colours[k] = count > 0 || !valid ? SIMD4(1, 1, 1, 1) : SIMD4(0.35, 0.2, 0.2, 1)
                 }

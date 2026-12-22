@@ -412,6 +412,75 @@ do {
     print(String(format: "  10 × EB-L260F on 12 × %.1f m of vault: %.0f %% lit, min %.0f lux, mean %.0f lux, %d warnings",
                  s.areaSize.across, analysis.coveredFraction * 100, analysis.minLux, analysis.meanLux, placed.warnings.count))
 
+    // Aiming: the centre of the image (lens offset included) lands on the target, width along the asked axis.
+    var aimP = VirtualProjector()
+    aimP.x = 5; aimP.y = -1.5; aimP.z = 2; aimP.throwRatio = 1.6
+    let aimT = Vec3(12, 11, 15)
+    Aim.aim(&aimP, at: aimT, widthAxis: Vec3(1, 0, 0))
+    let aimF = ProjectorFrame(aimP)
+    let centreDir = aimF.ray(0.5, 0.5), wantDir = normalize3(aimT - aimF.position)
+    check(length3(centreDir - wantDir) < 1e-6, "aim puts the image centre on the target")
+    check(dot3(aimF.right, Vec3(1, 0, 0)) > 0.9, "aim keeps the image width along the room")
+    let back = Aim.angles(forward: aimF.forward, up: aimF.up)
+    var again = aimP
+    again.yaw = back.yaw; again.pitch = back.pitch; again.roll = back.roll
+    let againF = ProjectorFrame(again)
+    check(length3(againF.forward - aimF.forward) < 1e-9 && length3(againF.up - aimF.up) < 1e-9, "angles round trip")
+    var straight = VirtualProjector()
+    Aim.aim(&straight, at: Vec3(straight.x, straight.y, 10), widthAxis: Vec3(1, 0, 0))
+    let sF = ProjectorFrame(straight)
+    check(length3(sF.ray(0.5, 0.5) - Vec3(0, 0, 1)) < 1e-6 && dot3(sF.right, Vec3(1, 0, 0)) > 0.99, "aim straight up")
+
+    // Arcades: openings, piers and the wall above the arches.
+    var room = CeilingModel()
+    room.kind = .roundBarrel
+    room.length = 30; room.width = 14; room.wallHeight = 12; room.rise = 6
+    room.areaX0 = 0; room.areaX1 = 30
+    room.aisleDepth = 4; room.archWidth = 4; room.pierWidth = 1; room.archHeight = 9; room.arcadeStart = 0.5
+    room.zoneX0 = 0; room.zoneX1 = 30; room.zoneY0 = 0; room.zoneY1 = 14; room.zoneHeight = 2.5
+    let rs = CeilingSurface(room)
+    check(rs.inOpening(2.5, 1) && rs.inOpening(2.5, 8.9) && !rs.inOpening(2.5, 9.1), "arch opening up to the top of the arch")
+    check(!rs.inOpening(5.0, 1) && rs.inOpening(5.6, 1), "pier between two openings")
+    check(!rs.inOpening(0.6, 8.8), "round top of the arch")
+    check(rs.openingCentres.count == 6 && near(rs.openingCentres[0], 2.5), "arch opening centres")
+    let throughArch = rs.blocked(from: Vec3(2.5, -2, 2), to: Vec3(2.5, 10, 17))
+    let throughPier = rs.blocked(from: Vec3(5.0, -2, 2), to: Vec3(5.0, 10, 17))
+    let overArch = rs.blocked(from: Vec3(2.5, -2, 2), to: Vec3(2.5, 0.3, 12))
+    check(!throughArch && throughPier && overArch, "light through an arch, into a pier, into the wall above")
+    check(rs.hit(origin: Vec3(2.5, -2, 2), direction: Vec3(0, 8, 15)) != nil, "rays from the aisle reach the vault")
+    check(rs.crossesZone(Vec3(2.5, -1, 1), Vec3(2.5, 3, 2)) && !rs.crossesZone(Vec3(2.5, -1, 2), Vec3(2.5, 10, 17)), "keep-free zone crossing")
+    check(rs.lensInRoom(Vec3(2.5, -2, 2)) && !rs.lensInRoom(Vec3(2.5, -2, 10)) && !rs.lensInRoom(Vec3(2.5, -5, 2)), "lens in the aisle")
+
+    // Crossed placement: 5 × 2 tiles, projectors in the aisles, each on the opposite side of its tile.
+    let crossed = DesignPlanner.autoPlace(surface: rs, cols: 5, rows: 2, overlap: 0.15, lensHeight: 3, model: .epsonEBL260F,
+                                          nodeIDs: [], mode: .crossed, setback: 1)
+    check(crossed.projectors.count == 10, "crossed: 10 projectors")
+    var crossOK = true, openOK = true
+    for (i, p) in crossed.projectors.enumerated() {
+        let tileRow = i / 5
+        // Row 0 is near y = 0, so its projector must stand on the far side.
+        if tileRow == 0 && p.y < 14 { crossOK = false }
+        if tileRow == 1 && p.y > 0 { crossOK = false }
+        if !rs.openingCentres.contains(where: { abs($0 - p.x) < 1e-9 }) { openOK = false }
+    }
+    check(crossOK, "crossed: each projector at the opposite side")
+    check(openOK, "crossed: lenses centred in arch openings")
+    if let p0 = crossed.projectors.first, let plan0 = DesignPlanner.plan(p0, surface: rs, canvasWidth: 3000, canvasHeight: 1800) {
+        check(plan0.region.isValid && plan0.warp.isValid, "crossed: plan gives a region and a warp")
+        print("  crossed P1: \(String(format: "%.1f", plan0.distance)) m, warnings: \(plan0.warnings.joined(separator: " | "))")
+    } else {
+        check(false, "crossed: plan gives a region and a warp")
+    }
+    let crossedAnalysis = DesignAnalysis.compute(surface: rs, projectors: crossed.projectors, cols: 81, rows: 49)
+    print(String(format: "  crossed 10 × EB-L260F, lens 3 m in the aisles: %.0f %% lit, mean %.0f lux, %d placement warnings",
+                 crossedAnalysis.coveredFraction * 100, crossedAnalysis.meanLux, crossed.warnings.count))
+    check(crossedAnalysis.coveredFraction > 0.5, "crossed: covers most of the vault")
+
+    // Old show files without the new room fields still decode.
+    let oldJSON = #"{"kind":"roundBarrel","length":20,"width":10,"wallHeight":8,"rise":4,"bays":1}"#
+    let oldRoom = try? JSONDecoder().decode(CeilingModel.self, from: Data(oldJSON.utf8))
+    check(oldRoom?.aisleDepth == 0 && oldRoom?.zoneX1 == 20 && oldRoom?.isValid == true, "old ceiling decodes with defaults")
+
     // Largest rectangle helper.
     var g = [Bool](repeating: false, count: 10 * 6)
     for j in 1..<5 { for i in 2..<9 { g[j * 10 + i] = true } }

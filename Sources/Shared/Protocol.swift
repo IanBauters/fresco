@@ -2,7 +2,7 @@
 import Foundation
 
 enum Fresco {
-    static let version = "0.2.0"
+    static let version = "0.3.0"
     static let bonjourType = "_fresco._tcp"
     static let clockPort: UInt16 = 7700
     /// Seconds between pressing Play and the first frame. Gives every node time to react.

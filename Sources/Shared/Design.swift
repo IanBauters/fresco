@@ -46,6 +46,18 @@ struct CeilingModel: Codable, Equatable {
     var areaS0 = 0.0             // fraction of the curve across (0 = left wall, 1 = right wall)
     var areaS1 = 1.0
 
+    // Side aisles behind arcades, the same on both sides. aisleDepth 0 = solid side walls, no aisles.
+    var aisleDepth = 0.0         // m, from the arcade line outwards
+    var archWidth = 4.0          // m, clear width of one arch opening
+    var pierWidth = 1.2          // m, between two openings
+    var archHeight = 8.0         // m, floor to the top of an arch opening (round top)
+    var arcadeStart = 0.0        // m along x where the first opening starts
+
+    // Keep-free zone: audience and orchestra. Projectors must not stand in it, light must not pass through it.
+    var zoneOn = true
+    var zoneX0 = 0.0, zoneX1 = 29.0, zoneY0 = 0.0, zoneY1 = 17.0
+    var zoneHeight = 2.5         // m, people and instruments stay below this height
+
     // Push/pull changes: a height grid over the floor plan, metres (+ = higher).
     var sculptCols = 0
     var sculptRows = 0
@@ -62,6 +74,8 @@ struct CeilingModel: Codable, Equatable {
         [length, width, wallHeight, rise, areaX0, areaX1, areaS0, areaS1].allSatisfy { $0.isFinite }
             && length >= 1 && width >= 1 && wallHeight >= 0.5 && rise >= 0 && bays >= 1
             && areaX1 > areaX0 && areaS1 > areaS0
+            && [aisleDepth, archWidth, pierWidth, archHeight, arcadeStart, zoneX0, zoneX1, zoneY0, zoneY1, zoneHeight].allSatisfy { $0.isFinite }
+            && aisleDepth >= 0 && archWidth >= 0.3 && pierWidth >= 0 && archHeight >= archWidth / 2 && zoneHeight >= 0
             && sculpt.count == sculptCols * sculptRows && scan.count == scanCols * scanRows
     }
 
@@ -78,12 +92,26 @@ struct CeilingModel: Codable, Equatable {
         areaX1 = (try? c.decode(Double.self, forKey: .areaX1)) ?? length
         areaS0 = (try? c.decode(Double.self, forKey: .areaS0)) ?? 0
         areaS1 = (try? c.decode(Double.self, forKey: .areaS1)) ?? 1
+        aisleDepth = (try? c.decode(Double.self, forKey: .aisleDepth)) ?? 0
+        archWidth = (try? c.decode(Double.self, forKey: .archWidth)) ?? d.archWidth
+        pierWidth = (try? c.decode(Double.self, forKey: .pierWidth)) ?? d.pierWidth
+        archHeight = (try? c.decode(Double.self, forKey: .archHeight)) ?? d.archHeight
+        arcadeStart = (try? c.decode(Double.self, forKey: .arcadeStart)) ?? 0
+        zoneOn = (try? c.decode(Bool.self, forKey: .zoneOn)) ?? true
+        zoneX0 = (try? c.decode(Double.self, forKey: .zoneX0)) ?? 0
+        zoneX1 = (try? c.decode(Double.self, forKey: .zoneX1)) ?? length
+        zoneY0 = (try? c.decode(Double.self, forKey: .zoneY0)) ?? 0
+        zoneY1 = (try? c.decode(Double.self, forKey: .zoneY1)) ?? width
+        zoneHeight = (try? c.decode(Double.self, forKey: .zoneHeight)) ?? d.zoneHeight
         sculptCols = (try? c.decode(Int.self, forKey: .sculptCols)) ?? 0
         sculptRows = (try? c.decode(Int.self, forKey: .sculptRows)) ?? 0
         sculpt = (try? c.decode([Float].self, forKey: .sculpt)) ?? []
         scanCols = (try? c.decode(Int.self, forKey: .scanCols)) ?? 0
         scanRows = (try? c.decode(Int.self, forKey: .scanRows)) ?? 0
         scan = (try? c.decode([Float].self, forKey: .scan)) ?? []
+        if !(aisleDepth >= 0 && archWidth >= 0.3 && pierWidth >= 0 && archHeight >= archWidth / 2 && zoneHeight >= 0) {
+            aisleDepth = 0; archWidth = d.archWidth; pierWidth = d.pierWidth; archHeight = d.archHeight; zoneHeight = d.zoneHeight
+        }
         if !isValid {
             sculpt = []; sculptCols = 0; sculptRows = 0
             scan = []; scanCols = 0; scanRows = 0
@@ -120,10 +148,23 @@ struct VirtualProjector: Codable, Equatable, Identifiable {
     var model = ProjectorModel.epsonEBL260F
 }
 
+enum PlacementMode: String, Codable, CaseIterable, Identifiable {
+    case underTiles, crossed
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .underTiles: return "Under the tiles, pointing up"
+        case .crossed: return "Crossed, from the sides"
+        }
+    }
+}
+
 struct DesignDocument: Codable, Equatable {
     var ceiling = CeilingModel()
     var projectors: [VirtualProjector] = []
     var floorHeight = 1.0        // m, lens height used by automatic placement
+    var placement = PlacementMode.underTiles
+    var sideSetback = 1.0        // m, crossed placement: lens behind the arcade line (+ = into the aisle, − = into the nave)
 
     init() {}
 
@@ -132,6 +173,8 @@ struct DesignDocument: Codable, Equatable {
         ceiling = (try? c.decode(CeilingModel.self, forKey: .ceiling)) ?? CeilingModel()
         projectors = (try? c.decode([VirtualProjector].self, forKey: .projectors)) ?? []
         floorHeight = (try? c.decode(Double.self, forKey: .floorHeight)) ?? 1
+        placement = (try? c.decode(PlacementMode.self, forKey: .placement)) ?? .underTiles
+        sideSetback = (try? c.decode(Double.self, forKey: .sideSetback)) ?? 1
     }
 }
 
@@ -325,7 +368,13 @@ final class CeilingSurface {
         while t < maxDistance {
             t += min(max(prevGap * 0.25, 0.01), 0.5)
             let p = o + d * t
-            if p.x < 0 || p.x > length || p.y < 0 || p.y > width { return nil }
+            let aisle = model.aisleDepth
+            if p.x < 0 || p.x > length || p.y < -aisle - 0.01 || p.y > width + aisle + 0.01 { return nil }
+            if p.y < 0 || p.y > width {
+                // In a side aisle: the vault is not above this point. The arcade check is separate (blocked).
+                prevT = t
+                continue
+            }
             let g = gap(p)
             if g <= 0 {
                 var lo = prevT, hi = t
@@ -339,6 +388,91 @@ final class CeilingSurface {
             prevGap = g
         }
         return nil
+    }
+
+    // MARK: Room: arcades and the keep-free zone
+
+    var hasAisles: Bool { model.aisleDepth > 0.05 }
+
+    /// True if world point (x along, z up) on an arcade line is inside an arch opening.
+    func inOpening(_ x: Double, _ z: Double) -> Bool {
+        let m = model
+        guard hasAisles, x >= 0, x <= length, z >= 0 else { return false }
+        let pitch = m.archWidth + m.pierWidth
+        var local = (x - m.arcadeStart).truncatingRemainder(dividingBy: pitch)
+        if local < 0 { local += pitch }
+        guard local <= m.archWidth else { return false }
+        let r = m.archWidth / 2
+        let spring = m.archHeight - r
+        if z <= spring { return true }
+        let dx = local - r, dz = z - spring
+        return dx * dx + dz * dz <= r * r
+    }
+
+    /// Centres (x) of all arch openings that lie completely in the room.
+    var openingCentres: [Double] {
+        let m = model
+        guard hasAisles else { return [] }
+        let pitch = m.archWidth + m.pierWidth
+        var k = Int(floor(-m.arcadeStart / pitch)) - 1
+        var out: [Double] = []
+        while true {
+            let x0 = m.arcadeStart + Double(k) * pitch
+            if x0 > length { break }
+            if x0 >= -1e-6 && x0 + m.archWidth <= length + 1e-6 { out.append(x0 + m.archWidth / 2) }
+            k += 1
+        }
+        return out
+    }
+
+    /// True if the light from the lens at L to the ceiling point P hits a pier, the wall above the arches,
+    /// or a solid side wall.
+    func blocked(from L: Vec3, to P: Vec3) -> Bool {
+        for plane in [0.0, width] {
+            let outside = plane == 0 ? L.y < 0 : L.y > width
+            guard outside else { continue }
+            let dy = P.y - L.y
+            guard abs(dy) > 1e-9 else { return true }
+            let t = (plane - L.y) / dy
+            guard t > 0, t < 1 else { continue }
+            let X = L + (P - L) * t
+            if !inOpening(X.x, X.z) { return true }
+        }
+        return false
+    }
+
+    /// True if the point stands on the floor plan of the keep-free zone.
+    func inZone(_ x: Double, _ y: Double) -> Bool {
+        let m = model
+        return m.zoneOn && x >= m.zoneX0 && x <= m.zoneX1 && y >= m.zoneY0 && y <= m.zoneY1
+    }
+
+    /// True if the segment from A to B passes through the keep-free zone below its height.
+    func crossesZone(_ A: Vec3, _ B: Vec3) -> Bool {
+        let m = model
+        guard m.zoneOn, m.zoneHeight > 0 else { return false }
+        let lo = Vec3(m.zoneX0, m.zoneY0, 0), hi = Vec3(m.zoneX1, m.zoneY1, m.zoneHeight)
+        let d = B - A
+        var t0 = 0.0, t1 = 1.0
+        for k in 0..<3 {
+            if abs(d[k]) < 1e-12 {
+                if A[k] < lo[k] || A[k] > hi[k] { return false }
+            } else {
+                var ta = (lo[k] - A[k]) / d[k], tb = (hi[k] - A[k]) / d[k]
+                if ta > tb { swap(&ta, &tb) }
+                t0 = max(t0, ta); t1 = min(t1, tb)
+                if t0 > t1 { return false }
+            }
+        }
+        return t1 - t0 > 1e-6
+    }
+
+    /// True if the lens position is inside the room: the nave, or a side aisle below the arches.
+    func lensInRoom(_ L: Vec3) -> Bool {
+        guard L.x >= 0, L.x <= length, L.z >= 0 else { return false }
+        if L.y >= 0 && L.y <= width { return L.z < height(L.x, L.y) }
+        guard hasAisles, L.y >= -model.aisleDepth, L.y <= width + model.aisleDepth else { return false }
+        return L.z < model.archHeight
     }
 }
 
@@ -404,6 +538,67 @@ struct ProjectorFrame {
     }
 }
 
+enum Aim {
+    /// Turns the projector so the centre of its image (lens offset included) goes to T,
+    /// with the width of the image along `widthAxis` as far as possible.
+    static func aim(_ p: inout VirtualProjector, at T: Vec3, widthAxis: Vec3) {
+        let L = Vec3(p.x, p.y, p.z)
+        let c = normalize3(T - L)
+        guard length3(T - L) > 0.01 else { return }
+        var r = widthAxis - c * dot3(widthAxis, c)
+        if length3(r) < 1e-6 {
+            let alt = abs(c.x) < 0.9 ? Vec3(1, 0, 0) : Vec3(0, 1, 0)
+            r = alt - c * dot3(alt, c)
+        }
+        r = normalize3(r)
+        let uc = cross3(r, c)
+        let yc = p.model.offset * p.model.aspect / max(p.throwRatio, 0.1)
+        let th = atan(yc)
+        let f = normalize3(c * cos(th) - uc * sin(th))
+        let u = normalize3(uc * cos(th) + c * sin(th))
+        let o = angles(forward: f, up: u)
+        p.yaw = o.yaw; p.pitch = o.pitch; p.roll = o.roll
+    }
+
+    /// Yaw, pitch and roll (degrees) for a forward and an up direction (see ProjectorFrame).
+    static func angles(forward f: Vec3, up u: Vec3) -> (yaw: Double, pitch: Double, roll: Double) {
+        let deg = 180 / Double.pi
+        let pitch = asin(min(max(f.z, -1), 1))
+        let cp = cos(pitch)
+        let yaw = cp > 1e-6 ? atan2(f.y, f.x) : 0
+        let cy = cos(yaw), sy = sin(yaw), sp = sin(pitch)
+        let u0 = normalize3(Vec3(-sp * cy, -sp * sy, cp))
+        let f0 = Vec3(cp * cy, cp * sy, sp)
+        let r0 = cross3(f0, u0)
+        let roll = atan2(dot3(u, r0), dot3(u, u0))
+        return (yaw * deg, pitch * deg, roll * deg)
+    }
+
+    /// Throw ratio that makes the image just cover the given points, with the projector aimed at T.
+    /// Returns the needed throw (not clamped) after aiming p with the clamped value.
+    static func fit(_ p: inout VirtualProjector, at T: Vec3, widthAxis: Vec3, points: [Vec3]) -> Double {
+        var t = p.model.throwMax
+        var needed = t
+        for _ in 0..<6 {
+            p.throwRatio = min(max(t, p.model.throwMin), p.model.throwMax)
+            aim(&p, at: T, widthAxis: widthAxis)
+            let f = ProjectorFrame(p)
+            var k = 0.0
+            for P in points {
+                guard let o = f.project(P) else { k = .infinity; break }
+                k = max(k, abs(o.x - 0.5) / 0.5, abs(o.y - 0.5) / 0.5)
+            }
+            guard k.isFinite, k > 1e-6 else { return 0 }
+            needed = p.throwRatio / k
+            if abs(needed - t) < 1e-4 { break }
+            t = needed
+        }
+        p.throwRatio = min(max(needed, p.model.throwMin), p.model.throwMax)
+        aim(&p, at: T, widthAxis: widthAxis)
+        return needed
+    }
+}
+
 // MARK: - Analysis
 
 struct DesignAnalysis {
@@ -434,7 +629,8 @@ struct DesignAnalysis {
                 let nrm = surface.normal(x, y)
                 var total = 0.0, best = 0.0, bestIndex = -1, c = 0
                 for (pi, f) in frames.enumerated() {
-                    let e = f.lux(at: P, normal: nrm)
+                    var e = f.lux(at: P, normal: nrm)
+                    if e > 0, surface.blocked(from: f.position, to: P) { e = 0 }
                     if e > 0 {
                         total += e
                         c += 1
@@ -481,15 +677,23 @@ enum DesignPlanner {
         let frame = ProjectorFrame(p)
         // Sample the image: where does each part land on the canvas?
         let sx = 41, sy = 25
-        var hits = 0
+        var hits = 0, blockedCount = 0, zoneCount = 0
         var canvasPts = [SIMD2<Double>?](repeating: nil, count: sx * sy)
+        var footprint: [(d: Double, cosI: Double)] = []
         for j in 0..<sy {
             for i in 0..<sx {
                 let ox = Double(i) / Double(sx - 1), oy = Double(j) / Double(sy - 1)
                 if let P = surface.hit(origin: frame.position, direction: frame.ray(ox, oy)) {
+                    if surface.blocked(from: frame.position, to: P) { blockedCount += 1; continue }
+                    if surface.crossesZone(frame.position, P) { zoneCount += 1 }
                     let (u, v) = surface.worldToCanvas(P.x, P.y)
                     canvasPts[j * sx + i] = SIMD2(u * W, v * H)
                     hits += 1
+                    let isCorner = (i == 0 || i == sx - 1) && (j == 0 || j == sy - 1)
+                    if isCorner {
+                        let dir = normalize3(P - frame.position)
+                        footprint.append((length3(P - frame.position), max(dot3(surface.normal(P.x, P.y), -dir), 0.05)))
+                    }
                 }
             }
         }
@@ -528,12 +732,35 @@ enum DesignPlanner {
         let warp = Warp(cols: warpCols, rows: warpRows, points: points)
 
         var warnings: [String] = []
-        let hitFraction = Double(hits) / Double(sx * sy)
-        if hitFraction < 0.98 { warnings.append(String(format: "%.0f %% of the image misses the ceiling.", (1 - hitFraction) * 100)) }
+        let total = Double(sx * sy)
+        let hitFraction = Double(hits) / total
+        let missed = 1 - hitFraction - Double(blockedCount) / total
+        if missed > 0.02 { warnings.append(String(format: "%.0f %% of the image misses the ceiling.", missed * 100)) }
+        if blockedCount > 0 {
+            warnings.append(String(format: "%.0f %% of the image hits a pier, the wall above the arches or a side wall.", Double(blockedCount) / total * 100))
+        }
+        if zoneCount > 0 {
+            warnings.append(String(format: "%.0f %% of its light passes through the keep-free zone below %.1f m: heads or instruments can cast shadows.",
+                                   Double(zoneCount) / total * 100, surface.model.zoneHeight))
+        }
+        if surface.inZone(p.x, p.y) { warnings.append("It stands in the keep-free zone.") }
+        if !surface.lensInRoom(frame.position) { warnings.append("Its position is outside the room (or above the arches of the aisle).") }
         let centre = surface.hit(origin: frame.position, direction: frame.ray(0.5, 0.5))
         let distance = centre.map { length3($0 - frame.position) } ?? 0
         if distance > p.model.maxDistance {
             warnings.append(String(format: "%.1f m to the ceiling: beyond the %.1f m focus range of this projector.", distance, p.model.maxDistance))
+        }
+        if let C = centre {
+            let dir = normalize3(C - frame.position)
+            let angle = acos(min(max(dot3(surface.normal(C.x, C.y), -dir), -1), 1)) * 180 / .pi
+            if angle > 60 { warnings.append(String(format: "The light hits the ceiling at %.0f° from straight on: the image is soft and uneven.", angle)) }
+        }
+        if footprint.count >= 2 {
+            let sizes = footprint.map { $0.d / $0.cosI }
+            let ratio = sizes.max()! / max(sizes.min()!, 1e-6)
+            if ratio > 1.8 {
+                warnings.append(String(format: "Pixels at the far edge are %.1f× larger than at the near edge: the far edge is softer and darker.", ratio))
+            }
         }
         return NodePlan(region: region, warp: warp, hitFraction: hitFraction, distance: distance, warnings: warnings)
     }
@@ -597,7 +824,12 @@ enum DesignPlanner {
 
     /// Places one projector under each tile of the canvas, pointing up, zoomed to cover its tile.
     static func autoPlace(surface: CeilingSurface, cols: Int, rows: Int, overlap: Double, lensHeight: Double,
-                          model: ProjectorModel, nodeIDs: [String]) -> Placement {
+                          model: ProjectorModel, nodeIDs: [String],
+                          mode: PlacementMode = .underTiles, setback: Double = 1) -> Placement {
+        if mode == .crossed {
+            return crossedPlace(surface: surface, cols: cols, rows: rows, overlap: overlap, lensHeight: lensHeight,
+                                model: model, nodeIDs: nodeIDs, setback: setback)
+        }
         let ov = min(0.5, max(0, overlap))
         let tw = 1 / (Double(cols) - Double(cols - 1) * ov)
         let th = 1 / (Double(rows) - Double(rows - 1) * ov)
@@ -640,6 +872,68 @@ enum DesignPlanner {
                 }
                 if p.x < 0 || p.x > surface.length || p.y < 0 || p.y > surface.width {
                     warnings.append("\(p.name): its position is outside the room.")
+                }
+                out.append(p)
+            }
+        }
+        return Placement(projectors: out, warnings: warnings)
+    }
+
+    /// Crossed placement: each tile gets a projector at the opposite side of the room, aimed across.
+    /// Tiles near y = 0 get a projector at y = width + setback, and the other way round.
+    /// With side aisles, the lens goes to the centre of the nearest free arch opening.
+    static func crossedPlace(surface: CeilingSurface, cols: Int, rows: Int, overlap: Double, lensHeight: Double,
+                             model: ProjectorModel, nodeIDs: [String], setback: Double) -> Placement {
+        let ov = min(0.5, max(0, overlap))
+        let tw = 1 / (Double(cols) - Double(cols - 1) * ov)
+        let th = 1 / (Double(rows) - Double(rows - 1) * ov)
+        let openings = surface.openingCentres
+        var used: [Bool: Set<Int>] = [false: [], true: []]   // side (true = far side) → used openings
+        var out: [VirtualProjector] = []
+        var warnings: [String] = []
+        for r in 0..<rows {
+            for c in 0..<cols {
+                let index = r * cols + c
+                let u0 = Double(c) * tw * (1 - ov), v0 = Double(r) * th * (1 - ov)
+                let C = surface.canvasToWorld(u0 + tw / 2, v0 + th / 2)
+                // Points around the edge of the tile, to fit the zoom.
+                var edge: [Vec3] = []
+                for k in 0...4 {
+                    let f = Double(k) / 4
+                    edge += [surface.canvasToWorld(u0 + tw * f, v0), surface.canvasToWorld(u0 + tw * f, v0 + th),
+                             surface.canvasToWorld(u0, v0 + th * f), surface.canvasToWorld(u0 + tw, v0 + th * f)]
+                }
+                let farSide = C.y < surface.width / 2
+                var x = C.x
+                if !openings.isEmpty {
+                    let order = openings.indices.sorted { abs(openings[$0] - C.x) < abs(openings[$1] - C.x) }
+                    if let k = order.first(where: { !used[farSide]!.contains($0) }) ?? order.first {
+                        used[farSide]!.insert(k)
+                        x = openings[k]
+                    }
+                }
+                let y = farSide ? surface.width + setback : -setback
+                var p = VirtualProjector()
+                p.name = "P\(index + 1)"
+                p.nodeID = index < nodeIDs.count ? nodeIDs[index] : nil
+                p.model = model
+                p.x = x; p.y = y; p.z = lensHeight
+                // Try the width of the image along the room and across; keep the one with the smaller image.
+                var a = p, b = p
+                let needA = Aim.fit(&a, at: C, widthAxis: Vec3(1, 0, 0), points: edge)
+                let needB = Aim.fit(&b, at: C, widthAxis: Vec3(0, farSide ? 1 : -1, 0), points: edge)
+                let useA = needA >= needB
+                p = useA ? a : b
+                let needed = useA ? needA : needB
+                let D = length3(C - Vec3(p.x, p.y, p.z))
+                if needed < model.throwMin {
+                    warnings.append(String(format: "%@: cannot cover its tile from %.1f m (needs throw %.2f, widest is %.2f). Use more projectors, a smaller area or less overlap.", p.name, D, needed, model.throwMin))
+                }
+                if D > model.maxDistance {
+                    warnings.append(String(format: "%@: %.1f m to its tile is beyond the %.1f m focus range. Put it higher or project a smaller area.", p.name, D, model.maxDistance))
+                }
+                if !surface.lensInRoom(Vec3(p.x, p.y, p.z)) {
+                    warnings.append("\(p.name): its position is outside the room (or above the arches of the aisle).")
                 }
                 out.append(p)
             }

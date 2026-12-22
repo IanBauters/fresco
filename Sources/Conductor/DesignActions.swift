@@ -106,7 +106,8 @@ extension ShowModel {
             let model = self.design.projectors.first?.model ?? .epsonEBL260F
             let placed = DesignPlanner.autoPlace(surface: surface, cols: max(1, self.doc.arrangeCols), rows: max(1, self.doc.arrangeRows),
                                                  overlap: self.doc.arrangeOverlap / 100, lensHeight: self.design.floorHeight,
-                                                 model: model, nodeIDs: self.doc.order)
+                                                 model: model, nodeIDs: self.doc.order,
+                                                 mode: self.design.placement, setback: self.design.sideSetback)
             self.updateDesign { $0.projectors = placed.projectors }
             self.designSelection = placed.projectors.first?.id
             if !placed.warnings.isEmpty {
@@ -117,9 +118,19 @@ extension ShowModel {
             run()
         } else {
             alert = AlertInfo(title: "Replace all virtual projectors?",
-                              message: "Fresco places \(max(1, doc.arrangeCols) * max(1, doc.arrangeRows)) projectors (\(doc.arrangeCols) × \(doc.arrangeRows), the Arrange grid of the Setup tab) under the projection area.",
+                              message: "Fresco places \(max(1, doc.arrangeCols) * max(1, doc.arrangeRows)) projectors (\(doc.arrangeCols) × \(doc.arrangeRows), the Arrange grid of the Setup tab): \(design.placement == .crossed ? "crossed, from the sides of the room" : "under the projection area, pointing up").",
                               confirm: "Place", destructive: true, action: run)
         }
+    }
+
+    /// Turns the selected projector so the centre of its image lands on the ceiling at (x, y).
+    /// The width of the image keeps its direction as far as possible. The zoom does not change.
+    func aimSelected(x: Double, y: Double) {
+        guard let id = designSelection, let p = design.projectors.first(where: { $0.id == id }) else { return }
+        let surface = CeilingSurface(design.ceiling)
+        let target = surface.point(x, y)
+        let right = ProjectorFrame(p).right
+        updateProjector(id) { Aim.aim(&$0, at: target, widthAxis: right) }
     }
 
     // MARK: Push and pull
