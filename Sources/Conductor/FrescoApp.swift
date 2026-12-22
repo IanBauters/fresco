@@ -109,6 +109,10 @@ struct ShowBar: View {
     var body: some View {
         HStack(spacing: 16) {
             Text(modeText).font(.title3.weight(.semibold)).monospacedDigit()
+            if !model.inControl {
+                Text("Fresco just opened: the nodes keep what they show until you press a button.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             if model.locked {
                 Label("iMacs locked", systemImage: "lock.fill").foregroundStyle(.red).font(.headline)
             }

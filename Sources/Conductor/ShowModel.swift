@@ -115,6 +115,9 @@ final class ShowModel: ObservableObject {
     @Published private(set) var transferErrors: [String: String] = [:]
     @Published var alert: AlertInfo?
     @Published private(set) var now = hostNow()
+    /// False after launch: Fresco leaves the nodes' program and lock alone until the operator acts.
+    /// So a restart of Fresco during a show never stops or unlocks the show.
+    @Published private(set) var inControl = false
 
     let engine: ConductorEngine
     private let cancelRender = Locked(false)
@@ -200,10 +203,18 @@ final class ShowModel: ObservableObject {
                 changed = true
             }
         }
+        if !inControl, !locked, nodes.contains(where: { $0.connected && $0.status?.locked == true }) {
+            locked = true
+        }
         if changed {
             save()
             schedulePush()
         }
+    }
+
+    /// The operator acted: from now on Fresco sets program and lock on every node.
+    private func takeControl() {
+        inControl = true
     }
 
     // MARK: - Sending to the nodes
@@ -235,7 +246,7 @@ final class ShowModel: ObservableObject {
         }
         engine.setSetups(setups)
         engine.setOverlays(overlays)
-        engine.setPrograms(programs())
+        if inControl { engine.setPrograms(programs()) }
     }
 
     private func programs() -> [String: Program] {
@@ -354,12 +365,14 @@ final class ShowModel: ObservableObject {
     // MARK: - Patterns and overlays
 
     func showBlack() {
+        takeControl()
         mode = .black
         schedulePush()
     }
 
     func showPattern(_ name: String) {
         guard !locked else { return }
+        takeControl()
         patternStart = hostNow()
         mode = .pattern(name)
         schedulePush()
@@ -434,6 +447,7 @@ final class ShowModel: ObservableObject {
             alert = AlertInfo(title: "Cannot prepare the show", message: "No nodes are in the show.")
             return
         }
+        takeControl()
         mode = .black
         schedulePush()
         transferErrors = [:]
@@ -574,6 +588,7 @@ final class ShowModel: ObservableObject {
     }
 
     func armAgain() {
+        takeControl()
         guard doc.order.allSatisfy({ doc.renders[$0] != nil }) else {
             prepare()
             return
@@ -591,6 +606,7 @@ final class ShowModel: ObservableObject {
                               confirm: "Play Anyway", destructive: true) { [weak self] in self?.play(force: true) }
             return
         }
+        takeControl()
         identify = false
         warpOnProjector = false
         locked = true
@@ -614,6 +630,11 @@ final class ShowModel: ObservableObject {
             guard let self else { return }
             self.locked = false
             self.engine.setLock(false)
+            if !self.inControl {
+                // Released after a restart of Fresco: the projectors go black, the setup takes over again.
+                self.takeControl()
+                self.mode = .black
+            }
             if case .playing = self.mode, self.hasEnded { self.mode = .black }
             self.pushNow()
         }

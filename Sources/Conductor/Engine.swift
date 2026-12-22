@@ -51,9 +51,9 @@ final class ConductorEngine {
 
     // Wanted state, by node ID
     private var setups: [String: NodeSetup] = [:]
-    private var programs: [String: Program] = [:]
+    private var programs: [String: Program]?     // nil: leave the nodes' programs alone
     private var overlays: [String: Overlay] = [:]
-    private var lock = false
+    private var lock: Bool?                      // nil: leave the nodes' lock alone
 
     /// Called on the main queue with a fresh snapshot, at most 5 times a second.
     var onUpdate: (([EngineNode]) -> Void)?
@@ -212,7 +212,7 @@ final class ConductorEngine {
     /// node is locked before it starts playing.
     private func sync(_ l: Link) {
         guard l.ready, let id = l.nodeID else { return }
-        if l.sentLock != lock {
+        if let lock, l.sentLock != lock {
             l.frame.send(json: Message(type: "lock", lock: lock))
             l.sentLock = lock
         }
@@ -221,10 +221,12 @@ final class ConductorEngine {
             l.frame.send(json: Message(type: "setup", setup: setup))
             l.sentSetup = setup
         }
-        let program = programs[id] ?? Program.black
-        if l.sentProgram != program {
-            l.frame.send(json: Message(type: "program", program: program))
-            l.sentProgram = program
+        if let programs {
+            let program = programs[id] ?? Program.black
+            if l.sentProgram != program {
+                l.frame.send(json: Message(type: "program", program: program))
+                l.sentProgram = program
+            }
         }
         let overlay = overlays[id] ?? Overlay.none
         if l.sentOverlay != overlay {
