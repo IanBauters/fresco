@@ -2,6 +2,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
 final class FrescoAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: ShowModel?
 

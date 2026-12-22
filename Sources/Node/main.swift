@@ -1,6 +1,7 @@
 // Fresco Node — projector output for one Mac, controlled by Fresco on the show network.
 import AppKit
 
+@MainActor
 final class NodeAppDelegate: NSObject, NSApplicationDelegate {
     private var controller: NodeController?
 
