@@ -8,8 +8,25 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Toolchain
         run: |
           sw_vers
           swiftc --version
-          xcrun --show-sdk-path
+      - name: Check shaders
+        run: xcrun -sdk macosx metal -c Resources/Shaders.metal -o /tmp/Shaders.air
+      - name: Build apps and run self-tests
+        run: ./build.sh test
+      - name: Package
+        run: |
+          cd build
+          ditto -c -k --keepParent "Fresco.app" Fresco.zip
+          ditto -c -k --keepParent "Fresco Node.app" "Fresco-Node.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fresco
+          path: |
+            build/Fresco.zip
+            build/Fresco-Node.zip
+          retention-days: 30
