@@ -46,6 +46,9 @@ One pre-rendered video as one seamless image on a church ceiling (29 × 17 m), 1
 | Node: LaunchAgent (start at login, restart after crash) | `Sources/Node/AutoStart.swift` |
 | Conductor: network engine (sends only what changed; lock before program) | `Sources/Conductor/Engine.swift` |
 | Conductor: show state, prepare, play, lock | `Sources/Conductor/ShowModel.swift` |
+| Design maths: vault height field, arc-length canvas mapping, projector model, lux, planner, auto-placement, scan import | `Sources/Shared/Design.swift` |
+| Conductor: design actions (sculpt, scan, template, apply warp) | `Sources/Conductor/DesignActions.swift` |
+| Conductor: Design tab (SceneKit view, inspector) | `DesignScene.swift`, `DesignView.swift` |
 | Conductor: SwiftUI views | `FrescoApp.swift`, `NodeListView.swift`, `SetupView.swift`, `WarpEditor.swift`, `ShowView.swift` |
 | Self-tests | `Tests/main.swift` (`./build.sh test`) |
 
@@ -59,12 +62,15 @@ Uniform layout of the shader is documented at the top of `Shaders.metal`. The bl
 - After launch, Fresco does not send program or lock until the operator acts (`inControl`), so a restart of Fresco never stops or unlocks a running show. It adopts the nodes' lock state.
 - Node IDs come from the hardware UUID (safe with cloned disks).
 
-## Status (0.1.0)
+## Status (0.2.0)
 
-Compiles for Apple silicon and Intel; 55 self-tests pass on an Intel Mac (clock, transfer, HEVC render, decode, crop orientation, blend, mesh). **Not yet tested on real hardware with projectors.** First real test: 2 nodes + MacBook, then 4 in 2 × 2.
+0.2.0 adds the Design tab (3D vault, push/pull, scan import, virtual projectors with Epson EB-L260F preset, coverage and lux, starting warp, content template), frame blending and refresh-phase display (no genlock possible on Macs; see manual 8.1). Ian keeps 10 projectors on a part of the ceiling, not all 29 × 17 m. First site: Sint-Elisabethkerk, Kortrijk (no plans available; measure on site). The SceneKit texture orientation is not verified on a Mac: there is a Flip preview toggle.
+
+Compiles for Apple silicon and Intel; 81 self-tests pass on an Intel Mac (clock, transfer, HEVC render, decode, crop orientation, blend, mesh). **Not yet tested on real hardware with projectors.** First real test: 2 nodes + MacBook, then 4 in 2 × 2.
 
 ## Ideas for later (not agreed)
 
+- Two projectors per node (iMac HDMI + Thunderbolt) — offered, not chosen.
 - Masks (paint or draw areas that stay black: windows, lamps).
 - Finer warp grid than 17 × 17 if the vault needs it.
 - Black-level compensation in the overlaps.

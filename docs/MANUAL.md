@@ -1,6 +1,6 @@
 # Fresco — operator manual
 
-Version 0.1.0. Written in ASD-STE100 Simplified Technical English.
+Version 0.2.0. Written in ASD-STE100 Simplified Technical English.
 
 Fresco shows one video as one image across many projectors. Each projector has its own Mac. One MacBook controls all the Macs. The edges between projectors blend. Each projection bends to fit the surface, for example a vaulted ceiling.
 
@@ -21,7 +21,9 @@ There are two apps:
 
 **CAUTION:** Keep a copy of the show file (File › Export Show). Only the Mac that has the show file can unlock the nodes.
 
-**CAUTION:** Projectors do not start their image at the same time to the millisecond. Macs have no genlock. The nodes show the same video frame, but the difference between two projectors can be up to one refresh (20 ms at 50 Hz). On slow movement, you cannot see this. On fast horizontal movement across an edge, you can possibly see it.
+**CAUTION:** Projectors do not start their image at the same time to the millisecond. Macs have no genlock. The nodes show the same video frame, but the difference between two projectors can be up to one refresh (20 ms at 50 Hz). On slow movement, you cannot see this. On fast horizontal movement across an edge, you can possibly see it. To make this difference smaller, see 8.1.
+
+**CAUTION:** The Design tab (chapter 7A) gives a calculated start position only. The calculation is correct only if the measurements of the ceiling and the projectors are correct. Always do the alignment of chapter 8 on site.
 
 **NOTE:** When the show starts, all keyboards and mice on the nodes stop. The node screens show a red border. Only Fresco on the MacBook can release the nodes.
 
@@ -117,6 +119,91 @@ To move one node to a different tile:
 
 ---
 
+## 7A. Design the show before you go on site (Design tab)
+
+Use the Design tab to plan the ceiling and the projectors on the MacBook. You do not need nodes or projectors for this.
+
+### 7A.1 Set the ceiling
+
+1. Click the **Design** tab.
+2. Select the **Shape** of the vault: flat, round barrel, pointed barrel, round cross vault or pointed cross vault.
+3. Type the **Length** and the **Width** of the room in metres.
+4. Type the **Wall height**. This is the height from the floor to the point where the vault starts.
+5. Type the **Vault rise**. This is the height from the start of the vault to the top of the vault.
+6. For a cross vault, set the number of **Bays**.
+
+**NOTE:** If you do not know a dimension, measure it with a laser distance meter. An error of 1 m in the height gives an error of approximately 7 % in the image size.
+
+### 7A.2 Set the projection area
+
+You can project on a part of the ceiling only.
+
+1. In **Projection area**, type **From (along)** and **To (along)** in metres. This is the part of the length that gets the image.
+2. Type **Across** in percent of the curve. 0 % is one wall, 100 % is the other wall.
+3. If Fresco shows **The canvas has a different shape than the area**, click **Fix Canvas**.
+
+Result: a white line on the ceiling shows the area. The canvas now covers only this area.
+
+### 7A.3 Change the shape with push and pull
+
+Real vaults are not perfect. You can change the shape by hand.
+
+1. Turn on **Push/pull the ceiling**.
+2. Set the **Brush** size and the **Strength**.
+3. In the 3D view, drag up on the ceiling to raise it. Drag down to lower it.
+4. To cancel the last change, click **Undo Last Stroke**. To remove all changes, click **Reset Push/Pull**.
+5. Turn off **Push/pull the ceiling** to move the view again.
+
+To use a 3D scan of the ceiling (for example from a LiDAR app on an iPhone or iPad):
+
+1. Click **Import Scan…**.
+2. Set the up axis, the unit and the height of the lowest point of the scan.
+3. Click **Choose File…** and select an OBJ, USDZ, PLY or STL file.
+
+Result: the scan replaces the vault shape. Fresco uses the highest surface that faces down, so lamps under the vault do not change the shape.
+
+### 7A.4 Put the projectors
+
+1. On the **Setup** tab, set the columns, rows and overlap (see chapter 7).
+2. On the **Design** tab, type the height of the lenses above the floor.
+3. Click **Place Automatically**.
+
+Result: Fresco puts one projector under each tile. It points each projector up and sets the zoom. It links the projectors to the nodes in the order of the node list.
+
+To add or change one projector:
+
+1. Click **Add** and select the projector model. You can use different models in one show.
+2. Click the projector in the list or in the 3D view.
+3. Change its position (along, across, height), its turn, tilt and roll, and its zoom.
+4. Select its **Node**.
+
+**WARNING:** Fresco does not know where the scaffolding, the lamps, the organ or the people are. Make sure that each projector position is safe and that nothing blocks the light.
+
+### 7A.5 Examine the result
+
+Select a view at the top of the 3D view:
+
+| View | What it shows |
+|---|---|
+| **Projectors** | The colour of the projector that lights each point. Overlaps are lighter. Dark red: a part of the area that has no light. |
+| **Brightness** | The brightness in lux. Blue is dark, red is 400 lux or more. |
+| **Canvas template** | The canvas with a 1 m grid and the regions of the nodes. |
+| **Show video** | The show video on the ceiling. |
+
+If the canvas or the video shows upside down, turn on **Flip preview**.
+
+Read the summary at the top of the inspector: the part of the area that has light, and the darkest and the mean brightness. Read the orange warnings. Example: a projector that is too far from the ceiling for its focus range.
+
+**NOTE:** The brightness is calculated from the lumens of the projector, the distance and the angle. It does not include the colour of the stone or the ambient light. Use it to compare positions, not as a measured value.
+
+### 7A.6 Use the design
+
+1. Click **Export Content Template…** to make a PNG for the content designers. The PNG has the canvas size, a 1 m grid, the bays and the regions of the nodes.
+2. On site, after you connected the nodes, click **Send Starting Warp to Nodes…**. Each linked node gets its region and a warp from the design.
+3. Then do the alignment of chapter 8. You only have to make small changes.
+
+---
+
 ## 8. Align the projections
 
 Do these steps for each node.
@@ -146,6 +233,18 @@ Then check the synchronisation:
 4. If one projector is always late, set a negative **Delay** for that node, in milliseconds.
 
 **NOTE:** Fresco saves all settings immediately.
+
+### 8.1 Make the timing difference between projectors smaller
+
+Macs cannot lock the refresh of their outputs together (no genlock). The **Nodes** list on the Show tab shows, for each node, the time of its refresh compared with node 1 (for example **+4.2 ms**). The line above the list shows the largest difference.
+
+To make the effect of this difference smaller:
+
+1. Make the show video at the refresh rate of the projectors. Example: 60 fps for 60 Hz.
+2. On the **Setup** tab, turn on **Frame blending**. Each node then mixes the two nearest video frames at each refresh. Movement becomes slightly softer, but the edges between projectors move together more smoothly.
+3. Use a wider overlap (20 % or more) where there is fast movement.
+
+**NOTE:** The difference can change after a node restarts. It cannot be more than one refresh (16.7 ms at 60 Hz).
 
 ---
 
@@ -238,5 +337,7 @@ The **Nodes** list shows **basic lock** for nodes that do not have the full lock
 | Show file | `~/Library/Application Support/Fresco/show.json` on the MacBook |
 | Video codec of node files | HEVC (H.265) Main, 8-bit 4:2:0. H.264 if HEVC is not available. One key frame each second. |
 | Maximum node file size | 3840 pixels on the longest side |
+| Design calculation | Height grid of the ceiling, 161 × 97 points for the analysis. Projectors as a pinhole lens with throw ratio and lens offset. |
+| Design file | In the show file (`show.json`), with the ceiling, the push/pull changes, the scan and the projectors |
 | Maximum number of nodes | 32 |
 | Start delay after Play | 3 seconds |
