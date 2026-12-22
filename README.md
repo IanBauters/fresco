@@ -25,7 +25,7 @@ Every push builds both apps and runs the self-tests on GitHub (Actions). The bui
 - **One file per node.** Prepare decodes the show video once on the MacBook, crops it on the GPU for every node in parallel, and encodes each crop with the hardware encoder (HEVC, or H.264 if HEVC is not available). Warp, blend and colour stay live on the node, so alignment can change after Prepare.
 - **Files on their own connection.** Files go over a separate TCP connection with flow control (4 × 1 MiB in flight). The node writes to a temporary file, checks size and SHA-256, and only then keeps it.
 - **Automatic edge blend.** Each node knows every region. At each pixel its weight is its distance to its own inner edge divided by the sum for all regions there. Edges on the canvas border never fade. Blend gamma and curve are global.
-- **Design before the site.** A 3D model of the vault (shape, push/pull, or an imported scan) with virtual projectors shows coverage and brightness, places projectors under the tiles, and sends a starting warp to each node.
+- **Design before the site.** A 3D model of the vault (shape, push/pull, or an imported scan) with side aisles, arcades and a keep-free zone for audience and orchestra. Virtual projectors show coverage and brightness. Fresco places them under the tiles or crossed from the sides (lens in the arch openings), warns about blocked light and shadows, and sends a starting warp to each node.
 - **Frame blending.** Macs have no genlock. Each node can mix the two nearest frames at each refresh, and Fresco shows how far the refresh moments of the nodes are apart.
 - **Grid warp.** 2 × 2 to 17 × 17 control points per projector, with a Catmull-Rom surface through them.
 

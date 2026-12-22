@@ -1,6 +1,6 @@
 # Fresco — operator manual
 
-Version 0.2.0. Written in ASD-STE100 Simplified Technical English.
+Version 0.3.0. Written in ASD-STE100 Simplified Technical English.
 
 Fresco shows one video as one image across many projectors. Each projector has its own Mac. One MacBook controls all the Macs. The edges between projectors blend. Each projection bends to fit the surface, for example a vaulted ceiling.
 
@@ -123,6 +123,11 @@ To move one node to a different tile:
 
 Use the Design tab to plan the ceiling and the projectors on the MacBook. You do not need nodes or projectors for this.
 
+Above the 3D view, there are two rows of controls:
+
+- The view: **Projectors**, **Brightness**, **Canvas template** or **Show video**, and **Reset View**.
+- The tool: **Look around** (drag to turn the view, scroll to zoom), **Push/pull** or **Aim**.
+
 ### 7A.1 Set the ceiling
 
 1. Click the **Design** tab.
@@ -144,17 +149,40 @@ You can project on a part of the ceiling only.
 
 Result: a white line on the ceiling shows the area. The canvas now covers only this area.
 
-### 7A.3 Change the shape with push and pull
+### 7A.3 Set the side aisles and the keep-free zone
+
+If the church has side aisles behind arcades (for example Sint-Elisabeth, Kortrijk):
+
+1. Turn on **Side aisles behind arcades**.
+2. Type the **Aisle depth**, the **Arch opening width**, the **Pier width** and the **Arch height (top)**. Measure the arch height from the floor to the top of the opening.
+3. Type **First opening at**: the distance from the start of the room to the first arch opening.
+
+Result: the 3D view shows the arches on both sides. Fresco tells you when light from a projector in an aisle hits a pier or the wall above the arches.
+
+The keep-free zone is the area of the audience and the orchestra:
+
+1. Turn on **Use a keep-free zone**.
+2. Type the limits of the zone, or click **Whole Nave**.
+3. Type the **Height**. Use the height of standing people, music stands and the tallest instruments.
+
+Result: the zone shows as an orange block. Fresco tells you when a projector stands in the zone, and when light goes through the zone below this height.
+
+**CAUTION:** Light that goes through the zone can make shadows of heads and instruments on the ceiling. Correct each warning before the show.
+
+### 7A.4 Change the shape with push and pull
 
 Real vaults are not perfect. You can change the shape by hand.
 
-1. Turn on **Push/pull the ceiling**.
+1. Above the 3D view, select **Push/pull**.
 2. Set the **Brush** size and the **Strength**.
 3. In the 3D view, drag up on the ceiling to raise it. Drag down to lower it.
 4. To cancel the last change, click **Undo Last Stroke**. To remove all changes, click **Reset Push/Pull**.
-5. Turn off **Push/pull the ceiling** to move the view again.
+5. Select **Look around** to move the view again.
 
-To use a 3D scan of the ceiling (for example from a LiDAR app on an iPhone or iPad):
+To use a 3D scan of the ceiling:
+
+**NOTE:** The LiDAR sensor of an iPhone or iPad measures to approximately 5 m only. For a high vault, use a photo scan (photogrammetry) app.
+
 
 1. Click **Import Scan…**.
 2. Set the up axis, the unit and the height of the lowest point of the scan.
@@ -162,13 +190,27 @@ To use a 3D scan of the ceiling (for example from a LiDAR app on an iPhone or iP
 
 Result: the scan replaces the vault shape. Fresco uses the highest surface that faces down, so lamps under the vault do not change the shape.
 
-### 7A.4 Put the projectors
+### 7A.5 Put the projectors
 
-1. On the **Setup** tab, set the columns, rows and overlap (see chapter 7).
-2. On the **Design** tab, type the height of the lenses above the floor.
-3. Click **Place Automatically**.
+1. On the **Setup** tab, set the columns, rows and overlap (see chapter 7). For crossed projection on a barrel vault, use 2 rows: one row for each half of the vault.
+2. On the **Design** tab, select the **Placement**:
+   - **Under the tiles, pointing up**: one projector below each tile.
+   - **Crossed, from the sides**: each projector stands at the opposite side of the room and points across. The projectors for the left half of the vault stand on the right side, and the projectors for the right half stand on the left side. With side aisles, each lens goes to the centre of an arch opening.
+3. For crossed placement, type the distance of the lens behind the arcade line. Type a negative value to put the lens in the nave.
+4. Type the height of the lenses above the floor.
+5. Click **Place Automatically**.
 
-Result: Fresco puts one projector under each tile. It points each projector up and sets the zoom. It links the projectors to the nodes in the order of the node list.
+Result: Fresco puts one projector for each tile and sets its turn, tilt, roll and zoom. It links the projectors to the nodes in the order of the node list.
+
+**NOTE:** Crossed projection gives a longer distance than projection from below. Make sure that the distance is in the focus range of the projector. If not, put the projectors higher or make the projection area smaller.
+
+To aim one projector by hand:
+
+1. Select the projector in the list.
+2. Above the 3D view, select **Aim**.
+3. Click the point on the ceiling where the centre of the image must go.
+
+Result: the projector turns to that point. The zoom does not change.
 
 To add or change one projector:
 
@@ -179,7 +221,7 @@ To add or change one projector:
 
 **WARNING:** Fresco does not know where the scaffolding, the lamps, the organ or the people are. Make sure that each projector position is safe and that nothing blocks the light.
 
-### 7A.5 Examine the result
+### 7A.6 Examine the result
 
 Select a view at the top of the 3D view:
 
@@ -192,11 +234,17 @@ Select a view at the top of the 3D view:
 
 If the canvas or the video shows upside down, turn on **Flip preview**.
 
-Read the summary at the top of the inspector: the part of the area that has light, and the darkest and the mean brightness. Read the orange warnings. Example: a projector that is too far from the ceiling for its focus range.
+Read the summary at the top of the inspector: the part of the area that has light, and the darkest and the mean brightness. Read the orange warnings. Examples:
+
+- The distance is more than the focus range of the projector.
+- Light hits a pier or the wall above the arches.
+- Light goes through the keep-free zone.
+- The light hits the ceiling at a very shallow angle.
+- The pixels at the far edge of the image are much larger than at the near edge. The far edge is then softer and darker.
 
 **NOTE:** The brightness is calculated from the lumens of the projector, the distance and the angle. It does not include the colour of the stone or the ambient light. Use it to compare positions, not as a measured value.
 
-### 7A.6 Use the design
+### 7A.7 Use the design
 
 1. Click **Export Content Template…** to make a PNG for the content designers. The PNG has the canvas size, a 1 m grid, the bays and the regions of the nodes.
 2. On site, after you connected the nodes, click **Send Starting Warp to Nodes…**. Each linked node gets its region and a warp from the design.
@@ -338,6 +386,6 @@ The **Nodes** list shows **basic lock** for nodes that do not have the full lock
 | Video codec of node files | HEVC (H.265) Main, 8-bit 4:2:0. H.264 if HEVC is not available. One key frame each second. |
 | Maximum node file size | 3840 pixels on the longest side |
 | Design calculation | Height grid of the ceiling, 161 × 97 points for the analysis. Projectors as a pinhole lens with throw ratio and lens offset. |
-| Design file | In the show file (`show.json`), with the ceiling, the push/pull changes, the scan and the projectors |
+| Design file | In the show file (`show.json`), with the ceiling, the side aisles, the keep-free zone, the push/pull changes, the scan and the projectors |
 | Maximum number of nodes | 32 |
 | Start delay after Play | 3 seconds |

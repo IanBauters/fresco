@@ -62,11 +62,15 @@ Uniform layout of the shader is documented at the top of `Shaders.metal`. The bl
 - After launch, Fresco does not send program or lock until the operator acts (`inControl`), so a restart of Fresco never stops or unlocks a running show. It adopts the nodes' lock state.
 - Node IDs come from the hardware UUID (safe with cloned disks).
 
-## Status (0.2.0)
+## Status (0.3.0)
+
+0.3.0 adds side aisles with arcades (arch openings, piers; light that hits a pier or the wall above the arches is blocked in the analysis and warned), a keep-free zone (projector in zone, light through the zone below its height), crossed placement (projector at the opposite side, lens centred in a free arch opening, Aim.fit for zoom, orientation A/B), an Aim tool (click the ceiling), warnings for shallow angle and pixel-size spread, a dark control bar and lighter colour outside the area. Sint-Elisabethkerk Kortrijk: smooth barrel vault without ribs, round arcades with side aisles both sides, chandelier near the choir, big side windows. Measurements still to take on site.
+
+### 0.2.0
 
 0.2.0 adds the Design tab (3D vault, push/pull, scan import, virtual projectors with Epson EB-L260F preset, coverage and lux, starting warp, content template), frame blending and refresh-phase display (no genlock possible on Macs; see manual 8.1). Ian keeps 10 projectors on a part of the ceiling, not all 29 × 17 m. First site: Sint-Elisabethkerk, Kortrijk (no plans available; measure on site). The SceneKit texture orientation is not verified on a Mac: there is a Flip preview toggle.
 
-Compiles for Apple silicon and Intel; 81 self-tests pass on an Intel Mac (clock, transfer, HEVC render, decode, crop orientation, blend, mesh). **Not yet tested on real hardware with projectors.** First real test: 2 nodes + MacBook, then 4 in 2 × 2.
+Compiles for Apple silicon and Intel; 99 self-tests pass on an Intel Mac (clock, transfer, HEVC render, decode, crop orientation, blend, mesh). **Not yet tested on real hardware with projectors.** First real test: 2 nodes + MacBook, then 4 in 2 × 2.
 
 ## Ideas for later (not agreed)
 
